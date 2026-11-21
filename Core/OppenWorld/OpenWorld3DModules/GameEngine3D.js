@@ -6,6 +6,8 @@ import { WorldTimeSystem } from "./WorldTimeSystem.js";
 import { OpenWorldEngineView } from "../OpenWorldEngineView.js";
 import { CharacterWorldModule } from "./Characters/CharacterWorldModule.js";
 import { CameraDirectionUtil } from "./Characters/CameraDirectionUtil.js";
+import { ComponentsManager, html } from "../../WDevCore/WModules/WComponentsTools.js";
+import { AssetPreloader } from "./Characters/AssetPreloader.js";
 
 /**
  * Motor de mundo 3D mínimo. Mantiene las coordenadas lógicas X/Y de GameMap;
@@ -57,7 +59,7 @@ export class GameEngine3D {
         this._rotating = false;
         this._lastMouse = { x: 0, y: 0 };
         this.mouseRotateSpeed = options.mouseRotateSpeed ?? 0.005;   // radianes por píxel
-        this.mousePitchEnabled = options.mousePitchEnabled ?? false;
+        this.mousePitchEnabled = options.mousePitchEnabled ?? true;
         this.invertMouseX = options.invertMouseX ?? false;
 
         this._onMouseDown = (event) => {
@@ -198,11 +200,33 @@ export class GameEngine3D {
 
     // }
     /**
- * @param {string} name
- * @param {{x:number,y:number}} [position]
- */
-    GoToMap(name, position) {
+     * @param {string} name
+     * @param {{x:number,y:number}} [position]
+     */
+    async GoToMap(name, position) {
         const map = this.maps[name];
+        const progressEl = html`<p id="loading-progress">Preparando...</p>`
+        const loadView = html`<div id="loading-screen" style="
+            position: fixed; inset: 0;
+            display: flex; align-items: center; justify-content: center;
+            background: #000; color: #fff; z-index: 9999;
+            font-family: system-ui;">
+            <div style="text-align: center;">
+                <h2>Cargando mundo...</h2>
+                ${progressEl}
+            </div>
+        </div>`
+        document.body.append(loadView)
+        // 3. Precargar TODOS los modelos 3D en paralelo
+        await AssetPreloader.preloadCharacters(map.NPCs, (done, total, name) => {
+            const pct = Math.round((done / total) * 100);
+            progressEl.textContent = `Cargando modelos... ${pct}% (${name})`;
+            console.log(`[${done}/${total}] ${name} listo`);
+        });
+
+        // 4. Ocultar loading screen
+        ComponentsManager.modalFunction(loadView)
+        loadView.remove()
 
         if (!map) {
             console.warn(`Mapa no encontrado: ${name}`);
@@ -830,7 +854,7 @@ export class GameEngine3D {
     /** Posición del jugador en coordenadas de MUNDO (map.y -> z). */
     getPlayerWorldPosition() {
         const p = this.SelectedCharacter;
-        return p ? { x: p.x, y: 0, z: p.y } : null;
+        return p ? { x: p.x, y: this.renderer.playerGroundY ?? 0, z: p.y } : null;
     }
 
     get isInteracting() { return this._interactionLock !== null; }

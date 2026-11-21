@@ -196,38 +196,26 @@ import { SkillModel } from "./SkillModel.js";
  */
 export class SaveSystem {
 
+
+
+
     /**
-     * Crea una nueva instancia del sistema de guardado.
-     * 
-     * @constructor
-     * @param {VisualNovelEngine} vnEngine - Instancia del motor de novela visual
-     * @param {OpenWorldEngineView} openWorldEngine - Instancia del motor de mundo abierto
-     */
+        * Crea una nueva instancia del sistema de guardado.
+        * 
+        * @constructor
+        * @param {VisualNovelEngine} vnEngine - Instancia del motor de novela visual
+        * @param {OpenWorldEngineView} openWorldEngine - Instancia del motor de mundo abierto
+        */
+
     constructor(vnEngine, openWorldEngine) {
-        /** 
-         * @type {VisualNovelEngine} 
-         */
         this.vnEngine = vnEngine;
-
-        vnEngine.saveSystem = this
-
-        /** 
-         * @type {OpenWorldEngineView} 
-         */
+        vnEngine.saveSystem = this;
         this.openWorldEngine = openWorldEngine;
-
-        /** 
-         * @type {Storage} 
-         * @description Backend de almacenamiento (localStorage por defecto)
-         */
         this.storage = localStorage;
-
-        /** 
-         * @type {string} 
-         * @description Prefijo para las keys de localStorage
-         */
         this.savePrefix = 'owvn-save-';
+        this.version = '2.0.0'; // bump por cambio de formato de cámara/tiempo
     }
+
 
     /**
      * Actualiza o establece la referencia al motor OpenWorld.
@@ -238,159 +226,6 @@ export class SaveSystem {
      */
     setOpenWorldEngine(engine) {
         this.openWorldEngine = engine;
-    }
-
-    /**
-     * Guarda el estado completo del juego en un slot específico.
-     * 
-     * Captura automáticamente el estado actual si no se proporciona un estado explícito.
-     * Los datos se serializan a JSON y se almacenan en localStorage con el prefijo configurado.
-     * 
-     * @param {string} slot - Nombre identificador del slot de guardado (ej: 'slot1', 'autosave')
-     * @param {SaveState | null} [state=null] - Estado a guardar. Si es null, se captura automáticamente
-     * @returns {boolean} Verdadero si el guardado fue exitoso, falso en caso de error
-     * @public
-     */
-    saveState(slot, state = null) {
-        try {
-            const gameState = state || this.captureGameState();
-            const serializedState = JSON.stringify(gameState);
-            this.storage.setItem(`${this.savePrefix}${slot}`, serializedState);
-            console.log(`✅ Estado guardado en ${slot}`);
-            return true;
-        } catch (err) {
-            console.error('❌ Error al guardar el estado:', err);
-            return false;
-        }
-    }
-
-    /**
-     * Carga y deserializa un estado previamente guardado desde un slot.
-     * 
-     * @param {string} slot - Nombre del slot de guardado a cargar
-     * @returns {SaveState | null} El estado deserializado, o null si no existe o hay error
-     * @public
-     */
-    loadState(slot) {
-        try {
-            const serializedState = this.storage.getItem(`${this.savePrefix}${slot}`);
-            return serializedState ? JSON.parse(serializedState) : null;
-        } catch (err) {
-            console.error('❌ Error al cargar el estado:', err);
-            return null;
-        }
-    }
-
-    /**
-     * Elimina permanentemente un estado guardado de un slot específico.
-     * 
-     * @param {string} slot - Nombre del slot a eliminar
-     * @public
-     */
-    deleteState(slot) {
-        this.storage.removeItem(`${this.savePrefix}${slot}`);
-        console.log(`🗑️ Estado eliminado de ${slot}`);
-    }
-
-    /**
-     * Obtiene metadata de todos los slots de guardado disponibles.
-     * 
-     * Itera sobre localStorage filtrando keys con el prefijo de guardado,
-     * parsea los datos básicos y retorna información útil para la UI.
-     * 
-     * @returns {SlotMetadata[]} Array de metadata de slots, ordenado por timestamp descendente
-     * @public
-     */
-    getAvailableSlots() {
-        const slots = [];
-        for (let i = 0; i < this.storage.length; i++) {
-            const key = this.storage.key(i);
-            if (key?.startsWith(this.savePrefix)) {
-                const slotName = key.replace(this.savePrefix, '');
-                try {
-                    const data = JSON.parse(this.storage.getItem(key) ?? "{}");
-                    slots.push({
-                        slot: slotName,
-                        timestamp: data.timestamp || 0,
-                        map: data.openWorld?.currentMap,
-                        scene: data.visualNovel?.currentScene,
-                        characterName: data.openWorld?.player?.Name,
-                        playerPosition: data.openWorld?.player?.position,
-                        miniature: data.visualNovel.active ? data.visualNovel.lastBackground : ""
-                    });
-                } catch {
-                    slots.push({ slot: slotName, timestamp: 0 });
-                }
-            }
-        }
-        return slots.sort((a, b) => b.timestamp - a.timestamp);
-    }
-
-    /**
-     * Captura y serializa el estado actual de ambos motores de juego.
-     * 
-     * Este método es el corazón del sistema de guardado. Recopila:
-     * - Variables, historia y escena actual del VisualNovelEngine
-     * - Posición, stats, inventario y MapData de personajes del OpenWorldEngine
-     * - Estado de la cámara y mapa actual
-     * - NPCs organizados por mapa con sus posiciones específicas
-     * 
-     * @returns {SaveState} Objeto de estado completo listo para serialización JSON
-     * @private
-     */
-    captureGameState() {
-        const state = {
-            timestamp: Date.now(),
-            version: '1.0.0',
-            visualNovel: null,
-            openWorld: null
-        };
-
-        // === CAPTURAR VISUAL NOVEL ===
-        if (this.vnEngine) {
-            // @ts-ignore
-            state.visualNovel = {
-                variables: { ...this.vnEngine.variables },
-                history: [...this.vnEngine.history],
-                currentScene: this.vnEngine.currentScene,
-                currentCommandIndex: this.vnEngine.currentCommandIndex ?? 0,
-                activeCharacters: Array.from(this.vnEngine.activeCharacters),
-                timeState: this.vnEngine.TimeSystem?.getCurrentTime?.() || null,
-                // Guardar escenas definidas (referencia, no contenido completo para ahorrar espacio)
-                sceneRegistry: Object.keys(this.vnEngine.scenes),
-                active: this.vnEngine.active,
-                lastBackground: this.vnEngine.uiElements.background?.innerHTML,
-            };
-        }
-
-        // === CAPTURAR OPEN WORLD ===
-        if (this.openWorldEngine) {
-            const worldEngine = this.openWorldEngine.GameEngine;
-            const player = worldEngine.SelectedCharacter;
-            // @ts-ignore
-            state.openWorld = {
-                // Jugador principal
-                player: player ? this._serializeCharacter(player) : null,
-                characters: worldEngine.Characters
-                    .map(character => this._serializeCharacter(character)),
-                // Estado del mundo
-                currentMap: worldEngine.currentMap?.name || null,
-                playerPosition: player ? { x: player.x, y: player.y } : null,
-                camera: {
-                    x: worldEngine.cam.x,
-                    y: worldEngine.cam.y,
-                    zoom: worldEngine.cam.zoom
-                },
-                // NPCs y sus estados por mapa
-                npcs: this._serializeNPCs(),
-                // Objetos del mapa que puedan tener estado (opcional)
-                // mapObjects: this._serializeMapObjects(),
-                // Variables globales del mundo (si existen)
-                //worldVars: { ...worldEngine.variables } 
-            };
-        }
-
-        return state;
     }
 
     /**
@@ -568,163 +403,6 @@ export class SaveSystem {
         return npcsByMap;
     }
 
-    /**
-     * Restaura el estado completo del juego desde datos serializados.
-     * 
-     * Orquesta la restauración coordinada de ambos motores:
-     * 1. Primero OpenWorld (para establecer mapa y posición base)
-     * 2. Luego VisualNovel (para restaurar escena y variables)
-     * 3. Finalmente reanuda la ejecución si estaba activa
-     * 
-     * @param {SaveState} state - Estado previamente capturado a restaurar
-     * @returns {Promise<boolean>} Verdadero si la restauración fue exitosa
-     * @public
-     * @async
-     */
-    async restoreGameState(state) {
-        try {
-            console.log('🔄 Restaurando estado del juego...');
-            console.log(state);
-            // === RESTAURAR OPEN WORLD ===
-            if (state.openWorld && this.openWorldEngine) {
-                await this._restoreOpenWorld(state.openWorld);
-            }
-
-            // === RESTAURAR VISUAL NOVEL ===
-            if (state.visualNovel && this.vnEngine) {
-                await this._restoreVisualNovel(state.visualNovel);
-                if (this.vnEngine.active == true) {
-                    // @ts-ignore
-                    this.vnEngine.uiElements.background.innerHTML = state.visualNovel.lastBackground
-
-                    // @ts-ignore
-                    this.vnEngine.startScene(state.visualNovel.currentScene);
-                    //this.vnEngine.waitForClick();
-                }
-            }
-            console.log('✅ Estado restaurado correctamente');
-            this.SaveLoadView?.close();
-            return true;
-        } catch (err) {
-            console.error('❌ Error al restaurar estado:', err);
-            return false;
-        }
-    }
-
-    /**
-     * Restaura específicamente el estado del VisualNovelEngine.
-     * 
-     * @param {VisualNovelSaveData} vnState - Datos de estado de la novela visual
-     * @returns {Promise<void>}
-     * @private
-     * @async
-     */
-    async _restoreVisualNovel(vnState) {
-        const engine = this.vnEngine;
-
-        // Restaurar variables y estado básico
-        Object.assign(engine.variables, vnState.variables || {});
-        engine.history = vnState.history || [];
-        engine.currentCommandIndex = vnState.currentCommandIndex || 0;
-
-        engine.variableStore.setMultiple(engine.variables)
-
-        // Restaurar personajes activos
-        if (vnState.activeCharacters) {
-            engine.activeCharacters = new Set(vnState.activeCharacters);
-        }
-
-        // Restaurar sistema de tiempo si existe
-        if (vnState.timeState && engine.TimeSystem?.currentTime) {
-            Object.assign(engine.TimeSystem.currentTime, vnState.timeState);
-        }
-
-        // Si hay escena actual, prepararla (no ejecutar automáticamente)
-        if (vnState.currentScene && engine.scenes[vnState.currentScene]) {
-            // @ts-ignore
-            engine.currentScene = vnState.currentScene;
-            engine.currentsBlocks = engine.scenes[vnState.currentScene];
-        }
-        engine.active = vnState.active;
-
-    }
-
-    /**
-  * Restaura específicamente el estado del OpenWorldEngine.
-  * Ahora usa búsqueda por Name para personajes, permitiendo creación dinámica.
-  * 
-  * @param {OpenWorldSaveData} owState - Datos de estado del mundo abierto
-  * @returns {Promise<void>}
-  * @private
-  * @async
-  */
-    async _restoreOpenWorld(owState) {
-        const engine = this.openWorldEngine.GameEngine;
-        const context = { engine, openWorldEngine: this.openWorldEngine };
-
-        // === 1. Restaurar personaje principal ===
-        if (owState.player) {
-            // Buscar existente por Name (clave única) o usar SelectedCharacter
-            let playerChar = engine.SelectedCharacter;
-            if (owState.player.Name && (!playerChar || playerChar.Name !== owState.player.Name)) {
-                // @ts-ignore
-                playerChar = engine.Characters.find(c => c.Name === owState.player?.Name) || null;
-            }
-
-            const restored = await this._restoreCharacterFromData(playerChar, owState.player, context);
-
-            // Asegurar que SelectedCharacter apunte al restaurado
-            if (restored && owState.player.Name === restored.Name) {
-                engine.SelectedCharacter = restored;
-            }
-
-            // Restaurar posición
-            if (owState.playerPosition && engine.SelectedCharacter) {
-                engine.SelectedCharacter.x = owState.playerPosition.x;
-                engine.SelectedCharacter.y = owState.playerPosition.y;
-            }
-        }
-
-        // === 2. Restaurar/crear personajes dinámicos (NO por índice, por Name) ===
-        if (owState.characters && Array.isArray(owState.characters)) {
-            for (const savedChar of owState.characters) {
-                if (!savedChar.Name) continue; // Skip sin nombre
-
-                // Buscar existente por Name (clave única)
-                const existingChar = engine.Characters.find(c => c.Name === savedChar.Name) || null;
-
-                // Restaurar o crear
-                await this._restoreCharacterFromData(existingChar, savedChar, context);
-            }
-        }
-
-        // === 3. Cambiar al mapa guardado (si aplica) ===
-        if (owState.currentMap && engine.maps[owState.currentMap]) {
-            this.openWorldEngine.GoToMap(owState.currentMap);
-            this.openWorldEngine.screenView?.hide();
-
-            // Restaurar posición post-cambio
-            if (owState.playerPosition && engine.SelectedCharacter) {
-                engine.SelectedCharacter.x = owState.playerPosition.x;
-                engine.SelectedCharacter.y = owState.playerPosition.y;
-            }
-        }
-
-        // === 4. Restaurar cámara ===
-        if (owState.camera && engine.cam) {
-            Object.assign(engine.cam, owState.camera);
-        }
-
-        // === 5. Restaurar NPCs por mapa (usando MapData como fuente de verdad) ===
-        if (owState.npcs) {
-            //await this._restoreNPCs(owState.npcs);
-        }
-
-        // === 6. Variables del mundo ===
-        /*if (owState.worldVars && engine.variables) {
-            Object.assign(engine.variables, owState.worldVars);
-        }*/
-    }
 
 
     /**
@@ -1047,5 +725,241 @@ export class SaveSystem {
      */
     async quickLoad(slot = "autosave") {
         return await this.loadFromSlot(slot);
+    }
+
+
+    saveState(slot, state = null) {
+        try {
+            const gameState = state || this.captureGameState();
+            this.storage.setItem(`${this.savePrefix}${slot}`, JSON.stringify(gameState));
+            console.log(`✅ Estado guardado en ${slot}`);
+            return true;
+        } catch (err) {
+            console.error('❌ Error al guardar el estado:', err);
+            return false;
+        }
+    }
+
+    loadState(slot) {
+        try {
+            const s = this.storage.getItem(`${this.savePrefix}${slot}`);
+            return s ? JSON.parse(s) : null;
+        } catch (err) {
+            console.error('❌ Error al cargar el estado:', err);
+            return null;
+        }
+    }
+
+    deleteState(slot) {
+        this.storage.removeItem(`${this.savePrefix}${slot}`);
+        console.log(`🗑️ Estado eliminado de ${slot}`);
+    }
+
+    getAvailableSlots() {
+        const slots = [];
+        for (let i = 0; i < this.storage.length; i++) {
+            const key = this.storage.key(i);
+            if (key?.startsWith(this.savePrefix)) {
+                const slotName = key.replace(this.savePrefix, '');
+                try {
+                    const data = JSON.parse(this.storage.getItem(key) ?? "{}");
+                    slots.push({
+                        slot: slotName,
+                        timestamp: data.timestamp || 0,
+                        map: data.openWorld?.currentMap,
+                        scene: data.visualNovel?.currentScene,
+                        characterName: data.openWorld?.player?.Name,
+                        playerPosition: data.openWorld?.player?.position,
+                        miniature: data.visualNovel?.active ? data.visualNovel.lastBackground : ""
+                    });
+                } catch {
+                    slots.push({ slot: slotName, timestamp: 0 });
+                }
+            }
+        }
+        return slots.sort((a, b) => b.timestamp - a.timestamp);
+    }
+
+    captureGameState() {
+        const state = {
+            timestamp: Date.now(),
+            version: this.version,
+            visualNovel: null,
+            openWorld: null
+        };
+
+        // ===== VISUAL NOVEL =====
+        if (this.vnEngine) {
+            state.visualNovel = {
+                variables: { ...this.vnEngine.variables },
+                history: [...this.vnEngine.history],
+                currentScene: this.vnEngine.currentScene,
+                currentCommandIndex: this.vnEngine.currentCommandIndex ?? 0,
+                activeCharacters: Array.from(this.vnEngine.activeCharacters),
+                // 👇 El tiempo lo serializa el WorldTimeSystem directamente
+                timeState: this.vnEngine.TimeSystem?.world?.serialize?.() ?? null,
+                sceneRegistry: Object.keys(this.vnEngine.scenes || {}),
+                active: this.vnEngine.active,
+                lastBackground: this.vnEngine.uiElements?.background?.innerHTML
+            };
+        }
+
+        // ===== OPEN WORLD 3D =====
+        if (this.openWorldEngine) {
+            const engine = this.openWorldEngine.World3DEngine; // GameEngine3D
+            const player = engine?.SelectedCharacter;
+
+            // Cámara orbital 3D: posición + yaw + pitch + zoom + distancia
+            const cam = this._serializeCamera3D(engine);
+
+            state.openWorld = {
+                player: player ? this._serializeCharacter(player) : null,
+                characters: (engine?.Characters ?? [])
+                    .map(c => this._serializeCharacter(c)),
+                currentMap: engine?.currentMap?.name || null,
+                playerPosition: player ? { x: player.x, y: player.y } : null,
+                camera: cam,
+                npcs: this._serializeNPCs()
+            };
+        }
+
+        return state;
+    }
+
+    /**
+     * Serializa la cámara orbital del GameEngine3D.
+     * @param {any} engine GameEngine3D
+     */
+    _serializeCamera3D(engine) {
+        if (!engine?.renderer) {
+            return { yaw: 0, pitch: 0.45, roll: 0, distance: 24, zoom: 1 };
+        }
+        const r = engine.renderer;
+        return {
+            yaw: r.cameraYaw ?? 0,
+            pitch: r.cameraPitch ?? 0.45,
+            roll: r.cameraRoll ?? 0,
+            distance: r.cameraDistance ?? 24,
+            zoom: r.camera?.zoom ?? 1
+        };
+    }
+
+    // ... (_serializeCharacter, _serializeSkills, _extractCustomProps,
+    //      _serializeNPCs: SIN CAMBIOS, son independientes del motor 2D/3D) ...
+
+    async restoreGameState(state) {
+        try {
+            console.log('🔄 Restaurando estado del juego (v' + (state.version ?? '?') + ')...');
+
+            if (state.openWorld && this.openWorldEngine) {
+                await this._restoreOpenWorld(state.openWorld);
+            }
+
+            if (state.visualNovel && this.vnEngine) {
+                await this._restoreVisualNovel(state.visualNovel);
+                if (this.vnEngine.active) {
+                    // @ts-ignore
+                    if (this.vnEngine.uiElements?.background && state.visualNovel.lastBackground) {
+                        // @ts-ignore
+                        this.vnEngine.uiElements.background.innerHTML = state.visualNovel.lastBackground;
+                    }
+                    // @ts-ignore
+                    this.vnEngine.startScene(state.visualNovel.currentScene);
+                }
+            }
+
+            console.log('✅ Estado restaurado correctamente');
+            this.SaveLoadView?.close();
+            return true;
+        } catch (err) {
+            console.error('❌ Error al restaurar estado:', err);
+            return false;
+        }
+    }
+
+    async _restoreVisualNovel(vnState) {
+        const engine = this.vnEngine;
+
+        Object.assign(engine.variables, vnState.variables || {});
+        engine.history = vnState.history || [];
+        engine.currentCommandIndex = vnState.currentCommandIndex || 0;
+        engine.variableStore?.setMultiple?.(engine.variables);
+
+        if (vnState.activeCharacters) {
+            engine.activeCharacters = new Set(vnState.activeCharacters);
+        }
+
+        // 👇 El tiempo se restaura en el WorldTimeSystem (fuente única).
+        // El wrapper TimeSystem del VN lo verá automáticamente.
+        if (vnState.timeState && engine.TimeSystem?.world) {
+            engine.TimeSystem.world.deserialize(vnState.timeState);
+            engine.TimeSystem.updateTimeUI?.();
+        }
+
+        if (vnState.currentScene && engine.scenes?.[vnState.currentScene]) {
+            engine.currentScene = vnState.currentScene;
+            engine.currentsBlocks = engine.scenes[vnState.currentScene];
+        }
+        engine.active = vnState.active;
+    }
+
+    async _restoreOpenWorld(owState) {
+        const engine = this.openWorldEngine.GameEngine; // GameEngine3D
+
+        // 1. Restaurar personaje principal
+        if (owState.player) {
+            let playerChar = engine.SelectedCharacter;
+            if (owState.player.Name && (!playerChar || playerChar.Name !== owState.player.Name)) {
+                playerChar = engine.Characters.find(c => c.Name === owState.player?.Name) || null;
+            }
+            const restored = await this._restoreCharacterFromData(playerChar, owState.player, { engine, openWorldEngine: this.openWorldEngine });
+            if (restored && owState.player.Name === restored.Name) {
+                engine.SelectedCharacter = restored;
+            }
+        }
+
+        // 2. Restaurar/crear personajes dinámicos
+        if (Array.isArray(owState.characters)) {
+            for (const savedChar of owState.characters) {
+                if (!savedChar.Name) continue;
+                const existing = engine.Characters.find(c => c.Name === savedChar.Name) || null;
+                await this._restoreCharacterFromData(existing, savedChar, { engine, openWorldEngine: this.openWorldEngine });
+            }
+        }
+
+        // 3. Cambiar al mapa guardado (usa GoToMap del motor 3D)
+        if (owState.currentMap && engine.maps?.[owState.currentMap]) {
+            const spawn = owState.playerPosition || undefined;
+            this.openWorldEngine.GoToMap(owState.currentMap, spawn.x, spawn.y);
+            this.openWorldEngine.screenView?.hide?.();
+        } else if (owState.playerPosition && engine.SelectedCharacter) {
+            engine.SelectedCharacter.x = owState.playerPosition.x;
+            engine.SelectedCharacter.y = owState.playerPosition.y;
+        }
+
+        // 4. Restaurar cámara 3D
+        if (owState.camera) this._restoreCamera3D(engine, owState.camera);
+    }
+
+    /**
+     * Restaura yaw/pitch/roll/distance/zoom en el renderer del motor 3D.
+     * @param {any} engine GameEngine3D
+     * @param {Object} cam
+     */
+    _restoreCamera3D(engine, cam) {
+        const r = engine?.renderer;
+        if (!r) return;
+
+        if (Number.isFinite(cam.yaw)) r.cameraYaw = cam.yaw;
+        if (Number.isFinite(cam.pitch)) r.cameraPitch = cam.pitch;
+        if (Number.isFinite(cam.roll)) r.cameraRoll = cam.roll;
+        if (Number.isFinite(cam.distance)) r.cameraDistance = cam.distance;
+        if (Number.isFinite(cam.zoom) && r.camera) {
+            r.camera.zoom = cam.zoom;
+            r.camera.updateProjectionMatrix?.();
+        }
+
+        // Recalcular pose para que la cámara salte al sitio correcto.
+        r.updateCameraPose?.();
     }
 }

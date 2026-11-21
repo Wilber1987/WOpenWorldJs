@@ -2,6 +2,7 @@
 // @ts-ignore
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 import { CameraDirectionUtil } from "./CameraDirectionUtil.js";
+import { getGltfPromise } from "./GLTFSharedCache.js";
 
 // Los addons de Three.js se cargan de forma diferida (solo si se usa un modelo 3D).
 // Así, si el CDN o el import map fallan, el sistema de sprites sigue funcionando.
@@ -95,8 +96,22 @@ export class Model3DInstance {
     setState(state = "idle") {
         if (!this.mixer || this.actions.size === 0) return;
 
-        const clipName = this._resolveClipName(state);
-        if (!clipName || clipName === this.currentClip) return;
+        let clipName = this._resolveClipName(state);
+
+        // Si el modelo no trae clip para este estado (p. ej. no tiene "attack"),
+        // se usa el de reposo ("idle") en lugar de dejar el anterior en bucle.
+        if (!clipName && state !== "idle") {
+            clipName = this._resolveClipName("idle");
+        }
+
+        if (!clipName) {
+            // Sin ningún clip válido: se apaga el actual para volver a la
+            // pose de reposo del modelo (evita caminar en el sitio al pararse).
+            this._releaseCurrentClip();
+            return;
+        }
+
+        if (clipName === this.currentClip) return;
 
         const next = this.actions.get(clipName);
         if (!next) return;
@@ -122,6 +137,21 @@ export class Model3DInstance {
     }
 
     /**
+     * Apaga suavemente el clip actual para volver a la pose de reposo.
+     * Se usa cuando el modelo no tiene animación para el estado pedido.
+     */
+    _releaseCurrentClip() {
+        if (!this.currentClip) return;
+
+        const previous = this.actions.get(this.currentClip);
+        if (previous) {
+            previous.fadeOut(0.2);
+        }
+
+        this.currentClip = null;
+    }
+
+    /**
      * @param {number} dt
      */
     update(dt) {
@@ -141,9 +171,9 @@ export class Model3DInstance {
      * @param {number} x
      * @param {number} z
      */
-    setPosition(x, z) {
+    setPosition(x, z, y = 0) {
         if (!this.root) return;
-        this.root.position.set(x ?? 0, 0, z ?? 0);
+        this.root.position.set(x ?? 0, y ?? 0, z ?? 0);
     }
 
     /**
@@ -216,6 +246,38 @@ export class Model3DInstance {
 
         return null;
     }
+
+    /**
+ * Muestra u oculta piezas cuyo nombre coincida con el patrón.
+ * @param {string | RegExp} pattern
+ * @param {boolean} visible
+ * @returns {number} cuántas mallas se modificaron
+ */
+    setPartVisible(pattern, visible) {
+        const regex = pattern instanceof RegExp
+            ? pattern
+            : new RegExp(String(pattern), "i");
+
+        let count = 0;
+        this.model.traverse((/** @type {any} */ object) => {
+            if (!object.isMesh) return;
+            if (regex.test(object.name)) {
+                object.visible = visible;
+                count++;
+            }
+        });
+        return count;
+    }
+
+    /** Lista los nombres de todas las piezas (útil para depurar o armar un menú). */
+    getPartNames() {
+        /** @type {string[]} */
+        const names = [];
+        this.model.traverse((/** @type {any} */ o) => {
+            if (o.isMesh) names.push(o.name);
+        });
+        return names;
+    }
 }
 
 /**
@@ -259,32 +321,26 @@ export class Model3DManager {
         return null;
     }
 
+    // En el constructor: ELIMINA this.cache = new Map();
+
     /**
-     * Carga el glTF/GLB (cacheado por URL).
+     * Carga el glTF/GLB desde la caché GLOBAL compartida.
+     * Nunca dispara una segunda petición si otro módulo ya la pidió.
      * @param {string} url
      * @returns {Promise<any>}
      */
-    async load(url) {
+    load(url) {
         if (!url) {
             throw new Error("Model3DManager: URL de modelo vacía.");
         }
 
-        let cached = this.cache.get(url);
-        if (!cached) {
-            const GLTFLoader = await loadGLTFLoader();
-
+        return getGltfPromise(url, async () => {
             if (!this.loader) {
+                const GLTFLoader = await loadGLTFLoader();
                 this.loader = new GLTFLoader();
             }
-
-            cached = this.loader.loadAsync(url).catch((error) => {
-                this.cache.delete(url);
-                throw error;
-            });
-            this.cache.set(url, cached);
-        }
-
-        return cached;
+            return this.loader;
+        });
     }
 
     /**
@@ -302,14 +358,15 @@ export class Model3DManager {
             throw new Error("Model3DManager: el personaje no tiene un modelo 3D válido.");
         }
 
-        const height = config.height ?? options.height ?? 3;
+        const height = config.height ?? options.height ?? 1.8;
 
         const [gltf, cloneFn] = await Promise.all([
             this.load(config.url),
             loadSkeletonClone()
         ]);
+        //AJUSTAMOS UN POCO EL TAMA;O PORQUE LOS MODELOS NO TIENEN MARGENES
 
-        return this.createInstance(gltf, config, height, cloneFn);
+        return this.createInstance(gltf, config, height * 0.92, cloneFn);
     }
 
     /**
@@ -332,6 +389,12 @@ export class Model3DManager {
 
         root.add(model);
 
+        // ⚠️ Los SkinnedMesh (rigs de Mixamo/Blender con Armature a escala 0.01)
+        // necesitan matrixWorld y bindMatrixInverse actualizados ANTES de medir.
+        // Si no, Box3 mide la malla sin skinning (0.0168 en vez de 1.68) y el
+        // modelo termina escalado ~100 veces de más.
+        model.updateMatrixWorld(true);
+
         // 1) Ajuste de escala según la altura pedida.
         const rawBox = new THREE.Box3().setFromObject(model);
         const rawSize = rawBox.getSize(new THREE.Vector3());
@@ -340,6 +403,7 @@ export class Model3DManager {
         model.scale.multiplyScalar(fitScale);
 
         // 2) Apoyar los pies en y = 0 y centrar el modelo en X/Z.
+        model.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(model);
         const center = box.getCenter(new THREE.Vector3());
         const size = box.getSize(new THREE.Vector3());
@@ -351,12 +415,72 @@ export class Model3DManager {
         );
 
         // 3) Sombras y ajustes de malla.
+        const fixedMaterials = new Set();
+
         model.traverse((/** @type {any} */ object) => {
             if (!object.isMesh) return;
             object.castShadow = config.castShadow !== false;
             object.receiveShadow = false;
-            // Los SkinnedMesh animados pueden salir del bounding box original.
             if (object.isSkinnedMesh) object.frustumCulled = false;
+
+            const materials = Array.isArray(object.material) ? object.material : [object.material];
+
+            for (const material of materials) {
+                if (!material || fixedMaterials.has(material)) continue;
+
+                if (/shoes|boot|bota/i.test(object.name)) {
+                    object.renderOrder = 1000;
+                    for (const m of materials) {
+                        //m.depthTest = false;   // la bota siempre se pinta encima
+                        //m.depthWrite = false;
+                        m.needsUpdate = true;
+                    }
+                }
+
+                const isHair = /hair|cabello|pelo/i.test(`${object.name} ${material.name}`);
+                if (isHair) {
+                    fixedMaterials.add(material);
+
+                    // Alpha clip en vez de blend: evita el problema de orden de triángulos
+                    material.transparent = false;
+                    material.alphaTest = 0.2;          // antes 0.5: más bajo = conserva líneas finas
+                    material.alphaToCoverage = true;   // con esto el borde sale suave aunque el umbral sea bajo
+
+                    material.depthWrite = true;
+                    material.alphaToCoverage = true; // suaviza bordes (requiere antialias: true)
+                    material.side = this.THREE.DoubleSide;
+                    material.needsUpdate = true;
+                }
+
+
+                const isEyeShadow = /eyesshadow|eye[_\s-]*shadow/i.test(
+                    `${object.name} ${materials.map(m => m?.name || "").join(" ")}`
+                );
+
+                if (isEyeShadow) {
+                    object.renderOrder = 1001;
+
+                    for (const m of materials) {
+                        if (!m) continue;
+
+                        // La capa se dibuja por encima de los ojos
+                        m.depthTest = false;
+
+                        // No debe interferir con la profundidad de los ojos
+                        m.depthWrite = false;
+
+                        // Recorte de transparencia para conservar los detalles
+                        m.transparent = false;
+                        m.alphaTest = 0.2;
+
+                        // Suavizado de los bordes
+                        m.alphaToCoverage = true;
+
+                        m.side = this.THREE.DoubleSide;
+                        m.needsUpdate = true;
+                    }
+                }
+            }
         });
 
         // 4) Animaciones.
@@ -367,6 +491,7 @@ export class Model3DManager {
         for (const clip of gltf.animations ?? []) {
             actions.set(clip.name, mixer.clipAction(clip));
         }
+        console.log("Animaciones disponibles en el GLB:", root.name, gltf.animations.map(a => a.name));
 
         const instance = new Model3DInstance(
             this,
@@ -436,6 +561,48 @@ export class Model3DManager {
     }
 
     /**
+     * Orientación original del modelo: el giro con el que fue exportado
+     * desde Blender, más el ajuste `rotationY` de la configuración.
+     *
+     * Los NPC con modelo 3D permanecen así (no siguen a la cámara)
+     * hasta que el jugador interactúa con ellos.
+     *
+     * @param {any} character
+     * @returns {number} radianes
+     */
+    resolveOriginalYaw(character) {
+        const raw = character?.model3d;
+
+        return raw && typeof raw === "object" && typeof raw.rotationY === "number"
+            ? raw.rotationY
+            : 0;
+    }
+
+    /**
+     * Giro del modelo para mirar hacia un punto del mapa.
+     * Se usa cuando un NPC interactúa con el jugador.
+     *
+     * @param {any} character
+     * @param {{x:number, y:number}} target Punto en coordenadas lógicas del mapa (x/y)
+     * @returns {number} radianes
+     */
+    resolveYawTowards(character, target) {
+        const offset = this.resolveOriginalYaw(character);
+
+        const x = character?.x ?? 0;
+        const z = character?.y ?? 0;
+
+        const dx = (target?.x ?? x) - x;
+        const dz = (target?.y ?? z) - z;
+
+        if (Math.abs(dx) < 1e-6 && Math.abs(dz) < 1e-6) {
+            return offset;
+        }
+
+        return Math.atan2(dx, dz) + offset;
+    }
+
+    /**
      * ¿El personaje tiene un modelo 3D utilizable?
      * @param {any} character
      */
@@ -485,4 +652,5 @@ export class Model3DManager {
             }
         });
     }
+
 }

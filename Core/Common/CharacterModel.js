@@ -1,5 +1,6 @@
 //@ts-check
 
+import { AssetPreloader } from "../OppenWorld/OpenWorld3DModules/Characters/AssetPreloader.js";
 import { vnEngine } from "../VisualNovel/VisualNovelEngine.js";
 import { Character, Dialogue, Flow } from "../VisualNovel/VisualNovelModules.js";
 import { CharacterRegistry } from "./CharacterRegistry.js";
@@ -205,6 +206,40 @@ export class CharacterModel {
 
         this.floatingMessage = null;
         this.battle_direction = "left";
+
+        /**
+         * Animación forzada manualmente (por encima del automático idle/walk).
+         * @type {string | null}
+         */
+        this._forcedAnim = null;
+        /** Si la animación forzada hace loop. */
+        this._forcedAnimLoop = true;
+        /** Callback cuando termina una animación no-loopeada. */
+        this.onAnimationEnd = null;
+
+        // Cache del GLB cargado (referencia al entry de AssetPreloader)
+        /** @type {{scene: any, animations: any[]} | null} */
+        this._model3dCache = null;
+        /** @type {boolean} */
+        this._model3dResolved = false;
+
+        /**
+         * @type {boolean }
+         */
+        this.WithNormalData = props?.WithNormalData ?? true;
+
+        /**
+         * Patrones de piezas 3D ocultas. Se aplican a la Model3DInstance cuando existe.
+         * @type {Set<string>}
+         */
+        this.hiddenParts = new Set(props?.hiddenParts ?? []);
+
+        /**
+         * Referencia a la instancia 3D viva (la asigna el visual manager).
+         * @type {import("../OppenWorld/OpenWorld3DModules/Characters/Model3DManager.js").Model3DInstance | null}
+         */
+        this._model3dInstance = null;
+        this.active3dShow = false;
     }
 
     /**
@@ -213,7 +248,7 @@ export class CharacterModel {
      * @returns {boolean}
      */
     Is3DModel() {
-        return this.model3d != null && this.model3d !== "";
+        return  this.model3d != null && this.model3d !== "";
     }
 
     /**
@@ -245,102 +280,87 @@ export class CharacterModel {
     }
 
     RegisterWordMapCharacter = async (isFullPerspective = this.isFullPerspective) => {
-        if (this.isWordMapRegistered) {
-            return
-        }
+        if (this.isWordMapRegistered) return;
+
         this.isFullPerspective = isFullPerspective;
         this.isNPC = false;
         this.isBasicRegistered = false;
+
+        // 🔑 Si es modelo 3D, solo cargar el sprite normal (para Visual Novel).
+        // NO cargar los sprites de movimiento (walk/idle) porque no se usan.
+        if (this.Is3DModel()) {
+            await this.ChargeBasicSpritesForVN();
+            this.isWordMapRegistered = true;
+            return;
+        }
+
         await this.ChargeBasicSprites(isFullPerspective);
+
         this.Sprites.walk = {
-            down: await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/wd/`, this.SpritesFrames.walk
-            ),
-            up: await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/wu/`, this.SpritesFrames.walk
-            ),
-            left: await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/wl/`, this.SpritesFrames.walk
-            ),
-            right: await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/wr/`, this.SpritesFrames.walk
-            ),
+            down: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wd/`, this.SpritesFrames.walk),
+            up: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wu/`, this.SpritesFrames.walk),
+            left: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wl/`, this.SpritesFrames.walk),
+            right: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wr/`, this.SpritesFrames.walk),
         };
 
         if (isFullPerspective) {
-            this.Sprites.walk.up_left = await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/wul/`, this.SpritesFrames.walk
-            );
-            this.Sprites.walk.up_right = await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/wur/`, this.SpritesFrames.walk
-            );
-            this.Sprites.walk.down_left = await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/wdl/`, this.SpritesFrames.walk
-            );
-            this.Sprites.walk.down_right = await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/wdr/`, this.SpritesFrames.walk
-            );
+            this.Sprites.walk.up_left = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wul/`, this.SpritesFrames.walk);
+            this.Sprites.walk.up_right = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wur/`, this.SpritesFrames.walk);
+            this.Sprites.walk.down_left = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wdl/`, this.SpritesFrames.walk);
+            this.Sprites.walk.down_right = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wdr/`, this.SpritesFrames.walk);
         }
+
         this.isWordMapRegistered = true;
     }
 
+    /**
+     * Carga SOLO el sprite Normal (usado por Visual Novel: Show/ShowL/ShowR).
+     * No carga idle/walk/directionals.
+     */
+    ChargeBasicSpritesForVN = async () => {
+        if (this.SpritesDataAssets === this.Name) {
+            this.SpritesDataAssets = this.Name + "/normal";
+        }
+        if (this.isBasicRegistered) return;
+        this.Sprites.Normal = await this.loadSpriteSequence(
+            `Media/assets/sprites/${this.SpritesDataAssets}/Normal/`,
+            this.SpritesFrames.normal
+        );
+
+        this.isBasicRegistered = true;
+    }
+
     ChargeBasicSprites = async (isFullPerspective = false) => {
-        if (this.SpritesDataAssets == this.Name) {
-            this.SpritesDataAssets = this.Name + "/normal"
+        if (this.SpritesDataAssets === this.Name) {
+            this.SpritesDataAssets = this.Name + "/normal";
         }
-        if (this.isBasicRegistered) {
-            return
-        }
-        //props?.Sprites?.Normal ?? Array.from({ length: 25 }, (_, i) => `assets/sprites/${this.SpritesDataAssets}/Normal/${i}.png`);
+        if (this.isBasicRegistered) return;
 
-
-        if (this.isNPC != true) {
-            //this.Sprites.Angry = props?.Sprites?.Angry ?? Array.from({ length: 25 }, (_, i) => `assets/sprites/${this.SpritesDataAssets}/Angry/${i}.png`);
-            //this.Sprites.Fear = props?.Sprites?.Fear ?? Array.from({ length: 25 }, (_, i) => `assets/sprites/${this.SpritesDataAssets}/Normal/${i}.png`);
-            //this.Sprites.Happy = props?.Sprites?.Happy ?? Array.from({ length: 25 }, (_, i) => `assets/sprites/${this.SpritesDataAssets}/Normal/${i}.png`);
+        if (this.isNPC !== true) {
             this.Sprites.Normal = await this.loadSpriteSequence(
                 `Media/assets/sprites/${this.SpritesDataAssets}/Normal/`, this.SpritesFrames.normal
-            )
+            );
             this.Sprites.idle = {
-                down: await this.loadSpriteSequence(
-                    `Media/assets/sprites/${this.SpritesDataAssets}/id/`, this.SpritesFrames.idle
-                ),
-                up: await this.loadSpriteSequence(
-                    `Media/assets/sprites/${this.SpritesDataAssets}/iu/`, this.SpritesFrames.idle
-                ),
-                left: await this.loadSpriteSequence(
-                    `Media/assets/sprites/${this.SpritesDataAssets}/il/`, this.SpritesFrames.idle
-                ),
-                right: await this.loadSpriteSequence(
-                    `Media/assets/sprites/${this.SpritesDataAssets}/ir/`, this.SpritesFrames.idle
-                ),
+                down: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/id/`, this.SpritesFrames.idle),
+                up: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/iu/`, this.SpritesFrames.idle),
+                left: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/il/`, this.SpritesFrames.idle),
+                right: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/ir/`, this.SpritesFrames.idle),
             };
             if (isFullPerspective) {
-                this.Sprites.idle.up_left = await this.loadSpriteSequence(
-                    `Media/assets/sprites/${this.SpritesDataAssets}/iul/`, this.SpritesFrames.idle
-                );
-                this.Sprites.idle.up_right = await this.loadSpriteSequence(
-                    `Media/assets/sprites/${this.SpritesDataAssets}/iur/`, this.SpritesFrames.idle
-                );
-                this.Sprites.idle.down_left = await this.loadSpriteSequence(
-                    `Media/assets/sprites/${this.SpritesDataAssets}/idl/`, this.SpritesFrames.idle
-                );
-                this.Sprites.idle.down_right = await this.loadSpriteSequence(
-                    `Media/assets/sprites/${this.SpritesDataAssets}/idr/`, this.SpritesFrames.idle
-                );
+                this.Sprites.idle.up_left = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/iul/`, this.SpritesFrames.idle);
+                this.Sprites.idle.up_right = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/iur/`, this.SpritesFrames.idle);
+                this.Sprites.idle.down_left = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/idl/`, this.SpritesFrames.idle);
+                this.Sprites.idle.down_right = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/idr/`, this.SpritesFrames.idle);
             }
         } else {
             this.Sprites.idle = {
-                down: await this.loadSpriteSequence(
-                    `Media/assets/sprites/${this.SpritesDataAssets}/id/`, this.SpritesFrames.idle
-                ),
-                up: undefined,
-                left: undefined,
-                right: undefined,
+                down: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/id/`, this.SpritesFrames.idle),
+                up: undefined, left: undefined, right: undefined,
             };
         }
         this.isBasicRegistered = true;
     }
+
 
     ChargeBattleSprites = async () => {
         if (this.isBattleRegistered) {
@@ -386,6 +406,9 @@ export class CharacterModel {
      * @returns {Promise<HTMLImageElement[]>}
      */
     async loadSpriteSequence(basePath, frameCount, ext = 'png', startIndex = 0) {
+        if (!this.WithNormalData && basePath.toLowerCase().includes("/normal/")) {
+            return [];
+        }
         const frames = [];
         const loadPromises = [];
 
@@ -516,47 +539,55 @@ export class CharacterModel {
      * @param {boolean} [isBattle]
      */
     updateAnimation(dt, moving, isBattle = false) {
-        let nextState = moving ? 'walk' : 'idle';
-        if (isBattle) {
-            nextState = this.BattleState ?? nextState;
-        }
-        if (nextState == 'walk') {
-            // console.log(this.Name, "walking")
-        }
-        if (this.state !== nextState) {
+        const nextState = this.getActiveAnimationName(moving, isBattle);
+        const stateChanged = this.state !== nextState;
+
+        if (stateChanged) {
             this.state = nextState;
             this.animFrame = 0;
             this.animTimer = 0;
         }
 
-        // 🧊 Si el personaje usa un modelo 3D, la animación la resuelve
-        // el AnimationMixer del modelo; aquí solo se sincroniza el estado.
+        // 🧊 Modelo 3D: la animación la resuelve el AnimationMixer del visual manager.
+        // Aquí solo se mantiene sincronizado `this.state` con el nombre del clip.
         if (typeof this.Is3DModel === "function" && this.Is3DModel()) {
             this.animTimer = 0;
             return;
         }
 
-        // @ts-ignore
+        // Sprites 2D: avance por frame
         const fps = this.animFPS[this.state] ?? 25;
         const frameTime = 1 / fps;
         this.animTimer += dt;
-        let frames;
-        try {
 
+        try {
             while (this.animTimer >= frameTime) {
                 this.animTimer -= frameTime;
-                frames = isBattle ? this.Sprites[this.state][this.battle_direction] : this.Sprites[this.state][this.direction];
-                if (frames) {
+
+                const frames = isBattle
+                    ? this.Sprites[this.state]?.[this.battle_direction]
+                    : this.Sprites[this.state]?.[this.direction];
+
+                if (!frames || frames.length === 0) break;
+
+                if (this._forcedAnim && !this._forcedAnimLoop) {
+                    // Animación no-loopeada: se queda en el último frame y dispara onEnd
+                    if (this.animFrame < frames.length - 1) {
+                        this.animFrame++;
+                    } else {
+                        this.animTimer = 0;
+                        const cb = this.onAnimationEnd;
+                        this.clearForcedAnimation();
+                        cb?.();
+                        break;
+                    }
+                } else {
                     this.animFrame = (this.animFrame + 1) % frames.length;
                 }
             }
         } catch (error) {
-            console.log(frames, moving, this.direction);
-
-            console.error(error);
-            console.table(this);
+            console.error("Error en updateAnimation", error, this.Name);
         }
-
     }
 
 
@@ -851,4 +882,184 @@ export class CharacterModel {
     _triggerWatchers(prop, newVal, oldVal) {
         (this._watchers?.[prop]).forEach((/** @type {(arg0: any, arg1: any, arg2: this) => any} */ cb) => cb(newVal, oldVal, this));
     }
+
+
+
+    /**
+     * Restaura el ciclo normal de animación (idle/walk) después de una acción forzada.
+     */
+    resetToNormalAnimation() {
+        this._isForcedAnimation = false;
+        // El próximo updateAnimation() lo evaluará y pondrá en 'idle' o 'walk' automáticamente
+    }
+
+    /**
+ * Fuerza una animación específica del modelo 3D (o estado de sprite).
+ * Útil para emotes, cutscenes, ataques, etc.
+ *
+ * @param {string} animName  - Nombre del clip en el GLB (ej: "Attack", "Victory").
+ *                              O estado de sprite ("idle", "walk", "attack"...)
+ * @param {boolean} [loop=true] - Si debe repetirse.
+ * @param {{onEnd?: () => void}} [options] - Callback cuando termina (solo si !loop).
+ */
+    playAnimation(animName, loop = true, options = {}) {
+        this._forcedAnim = animName;
+        this._forcedAnimLoop = loop;
+        if (options.onEnd) this.onAnimationEnd = options.onEnd;
+
+        // Si es modelo 3D, lo resuelve el mixer en el visual manager
+        // Si es sprite, lo fuerza el estado
+        if (!this.Is3DModel()) {
+            this.state = animName;
+            this.animFrame = 0;
+            this.animTimer = 0;
+        }
+    }
+
+    /**
+     * Vuelve al comportamiento automático (idle si quieto, walk si se mueve).
+     */
+    clearForcedAnimation() {
+        this._forcedAnim = null;
+        this._forcedAnimLoop = true;
+        this.onAnimationEnd = null;
+    }
+
+    /**
+     * Devuelve el nombre del clip/estado que debe reproducirse ahora mismo.
+     * Prioriza animación forzada, luego BattleState, luego idle/walk.
+     * @param {boolean} moving
+     * @param {boolean} isBattle
+     * @returns {string}
+     */
+    getActiveAnimationName(moving, isBattle = false) {
+        if (this._forcedAnim) return this._forcedAnim;
+        if (isBattle && this.BattleState) return this.BattleState;
+        return moving ? 'walk' : 'idle';
+    }
+
+    /**
+     * Devuelve el clip de animación del GLB por nombre.
+     * @param {string} name
+     * @returns {any} AnimationClip o null
+     */
+    getAnimationClip(name) {
+        if (!this._model3dCache) return null;
+        return this._model3dCache.animations.find(c => c.name === name) ?? null;
+    }
+
+    /**
+     * Devuelve el modelo 3D precargado desde la caché.
+     * Si no está, lo carga en caliente (pero idealmente debe estar precargado).
+     * @returns {Promise<{scene: any, animations: any[]} | null>}
+     */
+    async getLoadedModel3D() {
+        const cfg = this.getModel3DConfig();
+        if (!cfg) return null;
+
+        // Ya resuelto: devolver inmediatamente
+        if (this._model3dResolved && this._model3dCache) {
+            return this._model3dCache;
+        }
+
+        // Intentar desde caché global (sin recargar la red)
+        let entry = AssetPreloader.get(cfg.url);
+
+        if (!entry) {
+            // Fallback: cargar en caliente (causaría el cuadro negro que querías evitar)
+            console.warn(`⚠️ Modelo 3D no precargado: ${cfg.url}. Cargando en caliente.`);
+            entry = await AssetPreloader.load(cfg.url);
+        }
+
+        this._model3dCache = entry;
+        this._model3dResolved = true;
+        return entry;
+    }
+
+    /**
+     * Lo llama el visual manager justo después de crear la instancia 3D.
+     * @param {any} instance
+     */
+    AttachModel3DInstance(instance) {
+        this._model3dInstance = instance;
+        this._applyPartVisibility();
+    }
+
+    DetachModel3DInstance() {
+        this._model3dInstance = null;
+    }
+
+    /**
+     * Oculta piezas del modelo 3D (por nombre o fragmento de nombre).
+     * @param {...string} parts
+     */
+    HidePart(...parts) {
+        parts.forEach(p => this.hiddenParts.add(p));
+        this._applyPartVisibility();
+    }
+
+    /**
+     * Vuelve a mostrar piezas del modelo 3D.
+     * @param {...string} parts
+     */
+    ShowPart(...parts) {
+        parts.forEach(p => this.hiddenParts.delete(p));
+        // Hay que mostrar explícitamente las que se acaban de revelar
+        parts.forEach(p => this._model3dInstance?.setPartVisible(p, true));
+        this._applyPartVisibility();
+    }
+
+    /** @param {string} part */
+    TogglePart(part) {
+        if (this.hiddenParts.has(part)) this.ShowPart(part);
+        else this.HidePart(part);
+    }
+
+    /** Muestra todas las piezas. */
+    ShowAllParts() {
+        const all = [...this.hiddenParts];
+        this.hiddenParts.clear();
+        all.forEach(p => this._model3dInstance?.setPartVisible(p, true));
+    }
+
+    _applyPartVisibility() {
+        if (!this._model3dInstance) return;
+        for (const part of this.hiddenParts) {
+            this._model3dInstance.setPartVisible(part, false);
+        }
+    }
+
+    getPartsData() {
+        if (!this._model3dInstance) return;
+        console.log(this._model3dInstance.getPartNames());
+        return this._model3dInstance.getPartNames();
+    }
+
+    // Fuera de la clase, arriba del archivo:
+    escapeRegExp = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    // Dentro de la clase:
+
+    /** ¿Alguna regla de hiddenParts oculta esta pieza? */
+    IsPartHidden(/** @type {string} */ name) {
+        for (const pattern of this.hiddenParts) {
+            if (new RegExp(pattern, "i").test(name)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Equipa o desequipa una pieza por nombre (incluye sus submallas _1, _2...).
+     * @param {string} partName
+     * @param {boolean} equipped
+     */
+    SetPartEquipped(partName, equipped) {
+        if (equipped) {
+            const blocking = [...this.hiddenParts].filter(p => new RegExp(p, "i").test(partName));
+            if (blocking.length) this.ShowPart(...blocking);
+        } else {
+            this.HidePart(`^${this.escapeRegExp(partName)}(_\\d+)?$`);
+        }
+    }
+
 }

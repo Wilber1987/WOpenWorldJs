@@ -159,8 +159,9 @@ export class PavedStreet extends WorldObject {
         group.name = `PavedStreet_${this.x}_${this.y}`;
         group.userData.worldObject = this;
 
-        const addMesh = (geo, mat, x, y, z, parent = group) => {
+        const addMesh = (geo, mat, x, y, z, parent = group, walkable = false) => {
             const mesh = new THREE.Mesh(geo, mat);
+            mesh.userData.walkable = walkable; // 👣 los personajes pisan estas mallas
             mesh.position.set(x, y, z);
             mesh.castShadow = false;
             mesh.receiveShadow = true;
@@ -178,7 +179,7 @@ export class PavedStreet extends WorldObject {
         });
 
         const asphaltGeo = new THREE.BoxGeometry(this.width, this.thickness, this.depth);
-        addMesh(asphaltGeo, asphaltMat, 0, this.thickness / 2, 0);
+        addMesh(asphaltGeo, asphaltMat, 0, this.thickness / 2, 0, group, true);
 
         // --- MARCAS DE CARRIL ---
         if (this.hasLaneMarkings && this.laneStyle !== "none") {
@@ -253,13 +254,13 @@ export class PavedStreet extends WorldObject {
             addMesh(
                 new THREE.BoxGeometry(this.curbWidth, this.curbHeight, this.depth),
                 curbMat,
-                -this.width / 2 - this.curbWidth / 2, curbY, 0
+                -this.width / 2 - this.curbWidth / 2, curbY, 0, group, true
             );
             // Bordillo derecho
             addMesh(
                 new THREE.BoxGeometry(this.curbWidth, this.curbHeight, this.depth),
                 curbMat,
-                this.width / 2 + this.curbWidth / 2, curbY, 0
+                this.width / 2 + this.curbWidth / 2, curbY, 0, group, true
             );
         }
 
@@ -278,11 +279,11 @@ export class PavedStreet extends WorldObject {
             const swOffset = this.width / 2 + this.curbWidth + this.sidewalkWidth / 2;
             addMesh(
                 new THREE.BoxGeometry(this.sidewalkWidth, swHeight, this.depth),
-                sidewalkMat, -swOffset, swY, 0
+                sidewalkMat, -swOffset, swY, 0, group, true
             );
             addMesh(
                 new THREE.BoxGeometry(this.sidewalkWidth, swHeight, this.depth),
-                sidewalkMat, swOffset, swY, 0
+                sidewalkMat, swOffset, swY, 0, group, true
             );
         }
 
@@ -295,6 +296,7 @@ export class PavedStreet extends WorldObject {
         group.rotation.y = this.rotation ?? 0;
 
         engine.renderer.scene.add(group);
+        engine.renderer.registerWalkable?.(group);
         this.AsingProps(group, engine, true);
     }
 }
@@ -538,6 +540,7 @@ export class GrassPatch extends WorldObject {
         group.rotation.y = this.rotation ?? 0;
 
         engine.renderer.scene.add(group);
+        engine.renderer.registerWalkable?.(group);
         this.AsingProps(group, engine, true);
 
         // --- LOOP DE ANIMACIÓN (Viento) ---
@@ -706,6 +709,7 @@ export class DirtPath extends WorldObject {
         group.rotation.y = this.rotation ?? 0;
 
         engine.renderer.scene.add(group);
+        engine.renderer.registerWalkable?.(group);
         this.AsingProps(group, engine, true);
     }
 }
@@ -850,8 +854,9 @@ export class Crosswalk extends WorldObject {
         group.name = `Crosswalk_${this.x}_${this.y}`;
         group.userData.worldObject = this;
 
-        const addMesh = (geo, mat, x, y, z, parent = group) => {
+        const addMesh = (geo, mat, x, y, z, parent = group, walkable = false) => {
             const mesh = new THREE.Mesh(geo, mat);
+            mesh.userData.walkable = walkable; // 👣 los personajes pisan estas mallas
             mesh.position.set(x, y, z);
             mesh.castShadow = false;
             mesh.receiveShadow = true;
@@ -869,7 +874,7 @@ export class Crosswalk extends WorldObject {
         });
         addMesh(
             new THREE.BoxGeometry(this.width, this.thickness, this.depth),
-            asphaltMat, 0, this.thickness / 2, 0
+            asphaltMat, 0, this.thickness / 2, 0, group, true
         );
 
         // --- 2. FRANJAS BLANCAS ---
@@ -938,11 +943,11 @@ export class Crosswalk extends WorldObject {
 
             // Rampa en el borde norte (y negativo)
             const rampGeo = new THREE.BoxGeometry(this.width, this.curbHeight, 0.8);
-            const rampN = addMesh(rampGeo, curbMat, 0, this.curbHeight / 2, -this.depth / 2 - 0.4);
+            const rampN = addMesh(rampGeo, curbMat, 0, this.curbHeight / 2, -this.depth / 2 - 0.4, group, true);
             rampN.rotation.x = 0.3; // Inclinación suave
 
             // Rampa en el borde sur (y positivo)
-            const rampS = addMesh(rampGeo.clone(), curbMat, 0, this.curbHeight / 2, this.depth / 2 + 0.4);
+            const rampS = addMesh(rampGeo.clone(), curbMat, 0, this.curbHeight / 2, this.depth / 2 + 0.4, group, true);
             rampS.rotation.x = -0.3;
         }
 
@@ -955,6 +960,7 @@ export class Crosswalk extends WorldObject {
         group.rotation.y = this.rotation ?? 0;
 
         engine.renderer.scene.add(group);
+        engine.renderer.registerWalkable?.(group);
         this.AsingProps(group, engine, true);
     }
 }

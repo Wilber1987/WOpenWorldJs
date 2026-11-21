@@ -10,6 +10,7 @@ import { LoadScreen } from "../Common/UIComponents/LoadScreen.js";
 import { CharactersUtil } from "../Common/CharactersUtil.js";
 //new
 import { GameEngine3D } from "./OpenWorld3DModules/GameEngine3D.js";
+import { AssetPreloader } from "./OpenWorld3DModules/Characters/AssetPreloader.js";
 
 class OpenWorldEngineView extends HTMLElement {
     /**
@@ -135,7 +136,8 @@ class OpenWorldEngineView extends HTMLElement {
     //     requestAnimationFrame(this.GameEngine.update.bind(this.GameEngine));
     // }
     // VERSION 3D
-    StartEngine() {
+    async StartEngine() {
+
         // No arrancar GameEngine.update(): el loop Canvas antiguo queda inactivo.
         // Conservamos active=true para evitar que su listener de window-focus
         // llame resume() y reactive accidentalmente el renderer 2D.
@@ -206,11 +208,11 @@ class OpenWorldEngineView extends HTMLElement {
      * @param {number} [xPos]
      * @param {number} [yPos]
      */
-    GoToMap(mapName, xPos, yPos) {
+    async GoToMap(mapName, xPos, yPos) {
         if (!this.isConnected) {
-            this.Start(false);
+            await this.Start(false);
         }
-        this.World3DEngine.GoToMap(
+        await this.World3DEngine.GoToMap(
             mapName,
             Number.isFinite(xPos) && Number.isFinite(yPos) ? { x: xPos, y: yPos } : undefined
         );
@@ -219,10 +221,32 @@ class OpenWorldEngineView extends HTMLElement {
         //this.GameEngine.GoToMap(mapName,
         //   xPos && yPos ? { x: xPos, y: yPos } : undefined);
     }
-    Start(autoConnectMap = true) {
+    async Start(autoConnectMap = true) {
         document.body.append(this);
+        const progressEl = html`<p id="loading-progress">Preparando...</p>`
+        const loadView = html`<div id="loading-screen" style="
+            position: fixed; inset: 0;
+            display: flex; align-items: center; justify-content: center;
+            background: #000; color: #fff; z-index: 9999;
+            font-family: system-ui;">
+            <div style="text-align: center;">
+                <h2>Cargando mundo...</h2>
+                ${progressEl}
+            </div>
+        </div>`
+        document.body.append(loadView)
+        // 3. Precargar TODOS los modelos 3D en paralelo
+        await AssetPreloader.preloadCharacters(this.Characters, (done, total, name) => {
+            const pct = Math.round((done / total) * 100);
+            progressEl.textContent = `Cargando modelos... ${pct}% (${name})`;
+            console.log(`[${done}/${total}] ${name} listo`);
+        });
+        
+         // 4. Ocultar loading screen
+        ComponentsManager.modalFunction(loadView)
+        loadView.remove()
         if (autoConnectMap) {
-            this.GoToMap(Object.keys(this.GameEngine.maps)[0])
+            await this.GoToMap(Object.keys(this.GameEngine.maps)[0])
         }
     }
     /**
@@ -259,13 +283,6 @@ class OpenWorldEngineView extends HTMLElement {
         else if (hour >= 20 || hour < 1) time = "time-night";
         else if (hour >= 1 || hour < 5) time = "time-late-night";
         this.Canvas.className = time;
-    }
-
-    attachOpenWorld3D(view, options = {}) {
-        view.World3DEngine = new GameEngine3D(view, {
-            canvas: view.Canvas,
-            ...options
-        });
     }
 
     CustomStyle = css`
@@ -448,4 +465,5 @@ export function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 export function lerp(a, b, t) { return a + (b - a) * t; }
 
 //export const oppenWorldEngine = new OpenWorldEngineView();
+
 

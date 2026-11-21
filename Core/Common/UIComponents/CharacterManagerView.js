@@ -7,6 +7,7 @@ import { OpenWorldEngineView } from "../../OppenWorld/OpenWorldEngineView.js";
 import { VisualNovelEngine } from "../../VisualNovel/VisualNovelEngine.js";
 import { CharactersUtil } from "../CharactersUtil.js";
 import { CharacterContainer } from "./CharacterContainer.js";
+import { CharacterModel3DViewer } from "./CharacterModel3DViewer.js";
 
 export class CharacterManagerView extends HTMLElement {
 
@@ -36,7 +37,24 @@ export class CharacterManagerView extends HTMLElement {
             ondragleave="${(/** @type {DragEvent} */ e) => this._handleDragLeave(e)}"
             ondrop="${(/** @type {DragEvent} */ e) => this._handleDrop(e, 'party')}">
         </div>`
+          // @param {{ ..., lockedParts?: (string|RegExp)[] }} [Config]
+        this.ModelViewer = new CharacterModel3DViewer({ lockedParts: Config?.lockedParts });
+        /** @type {CharacterModel | undefined} personaje elegido manualmente para mostrar */
+        this.selectedChar =  this.Characters.find(c => c.partyLeader) ?? this.Characters[0];
+        this.OptionView = html`<div class="view-opction-3D-container">
+                <label for="3DviewOption">3D</label>
+                <input type="checkbox" id="3DviewOption" onchange="${(ev)=> {
+                    const char =  this.Characters.find(c => c.partyLeader) ?? this.Characters[0];
+                    if (char &&  char.Is3DModel()) {
+                        char.active3dShow = ev.target.checked;
+                        this.Update()
+                    }
+                    
+                }}"/>
+            </div>`
+
         this.CharacterLeaderSprite = html`<div class="character-container"></div>`
+      
         this.Draw();
     }
 
@@ -48,6 +66,7 @@ export class CharacterManagerView extends HTMLElement {
 
     disconnectedCallback() {
         this._unbindGlobalDragEvents();
+        this.ModelViewer.dispose();
     }
 
     close = () => {
@@ -82,22 +101,35 @@ export class CharacterManagerView extends HTMLElement {
         // Limpiar contenido previo manteniendo el estilo
         const style = this.CustomStyle;
         this.innerHTML = '';
-        this.append(style, content);
+        this.append(style, content, this.OptionView);
 
         // Setup listeners adicionales para drag fuera de zonas
         this._setupZoneHighlightListeners();
+    }
+    ShowCharacter(/** @type {CharacterModel} */ char) {
+        this.selectedChar = char;
+        this.Update();
     }
 
     async Update() {
 
         if (this.Characters.length > 0) {
-            const leader = this.Characters.find(c => c.partyLeader) ?? this.Characters[0]
-            const sp = await leader.loadSpriteSequence(
-                `Media/assets/sprites/${leader.Name}/${leader.Outfits[0]}/mainSprite/`, leader.SpritesFrames.mainSprite
-            )
-            this.CharacterLeaderSprite.innerHTML = "";
-            const characterContainer = new CharacterContainer(leader.Name, sp);
-            this.CharacterLeaderSprite.append(characterContainer)
+            const shown = this.selectedChar ?? this.Characters.find(c => c.partyLeader) ?? this.Characters[0];
+
+            if (shown.Is3DModel() && shown.active3dShow) {
+                if (this.ModelViewer.parentElement !== this.CharacterLeaderSprite) {
+                    this.CharacterLeaderSprite.innerHTML = "";
+                    this.CharacterLeaderSprite.append(this.ModelViewer);
+                }
+                // Sin await: no bloquea la carga de las listas mientras baja el GLB
+                this.ModelViewer.setCharacter(shown);
+            } else {
+                const sp = await shown.loadSpriteSequence(
+                    `Media/assets/sprites/${shown.Name}/${shown.Outfits[0]}/mainSprite/`, shown.SpritesFrames.mainSprite
+                );
+                this.CharacterLeaderSprite.innerHTML = "";
+                this.CharacterLeaderSprite.append(new CharacterContainer(shown.Name, sp));
+            }
         }
 
 
@@ -509,14 +541,15 @@ export class CharacterManagerView extends HTMLElement {
             max-width: 100%;
             margin: 0 auto;
             padding: 0px;
-            height: calc(100vh - 80px);
+            height: calc(100vh - 0px);
             .available-section {
-                grid-row: span 2;
-                grid-column: 2/3;
+                /* grid-row: span 2;
+                grid-column: 2/3; */
             }
             .character-container {
                 height: 100%;
                 width: 100%;
+                grid-row: span 2;
                 w-character-container {
                     img.character {
                         height: 100vh;
@@ -752,6 +785,16 @@ export class CharacterManagerView extends HTMLElement {
             font-style: italic;
             border: 2px dashed rgba(255,255,255,0.15);
             border-radius: 12px;
+        }
+        .view-opction-3D-container {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            label {
+                font-size: 2rem;
+                font-weight: bold;
+                
+            }
         }
         
        

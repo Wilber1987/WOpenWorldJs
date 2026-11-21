@@ -150,9 +150,21 @@ export class NPCController {
             }
 
             // 3. 🎨 ACTUALIZAR VISUAL 3D
+            // Los NPC con modelo 3D NO siguen el giro de la cámara:
+            // mantienen la orientación original y solo giran hacia el jugador
+            // mientras la interacción está disponible (indicador visible).
+            const adapter = this.adapters.get(npc);
+            const interacting = Boolean(adapter?.isNear && adapter.hasAction());
+            const player = interacting
+                ? this.module.engine.getPlayerWorldPosition?.()
+                : null;
+
             this.module.visuals.update(npc, {
                 visible,
-                height: this.module.options.npcHeight
+                height: this.module.options.npcHeight,
+                modelOrientation: player
+                    ? { x: player.x, y: player.z }
+                    : "original"
             });
         }
 

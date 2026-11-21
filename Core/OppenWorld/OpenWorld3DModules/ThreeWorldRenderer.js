@@ -16,6 +16,19 @@ export class ThreeWorldRenderer {
      */
     constructor(canvas, options) {
         this.THREE = THREE
+        // --- Altura del terreno (ground follow) ---
+        /** @type {any[]} Mallas sobre las que se puede caminar. */
+        this._walkables = [];
+        this._groundRaycaster = new THREE.Raycaster();
+        this._groundRayOrigin = new THREE.Vector3();
+        this._groundRayDir = new THREE.Vector3(0, -1, 0);
+        /** Altura suavizada bajo los pies del jugador. */
+        this.playerGroundY = 0;
+        this._groundInitialized = false;
+        /** Máximo escalón que el jugador puede subir (evita "saltar" a techos/puentes). */
+        this.maxStepUp = 1.0;
+        /** Velocidad de suavizado vertical (mayor = más rígido). */
+        this.groundFollowSpeed = 18;
         this.canvas = canvas;
         this.options = options;
         this.objectVisuals = new Map();
@@ -46,6 +59,7 @@ export class ThreeWorldRenderer {
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        //this.renderer.toneMapping = THREE.NoToneMapping;
         this.renderer.toneMappingExposure = 1.0;
         // Rotación orbital completa.
         this.cameraYaw = Math.PI / 4;
@@ -251,6 +265,9 @@ export class ThreeWorldRenderer {
      */
     setMap(map) {
         this.clearWorld();
+        this._walkables.length = 0;
+        this._groundInitialized = false;
+        this.playerGroundY = 0;
         this.mapSize = { width: map.w, height: map.h };
         this._currentMapBackground = new THREE.Color(
             map.bgColor ?? "#87a9bd"
@@ -280,6 +297,9 @@ export class ThreeWorldRenderer {
         ground.receiveShadow = true;
         group.add(ground);
         this.ground = ground;
+
+        // 🧱 Cuerpo sólido bajo el suelo: paredes laterales + base.
+        this._buildWorldBody(map, group);
 
 
 
@@ -440,6 +460,7 @@ export class ThreeWorldRenderer {
 
         try {
             const instance = await this.model3d.create(character, { height });
+            character.AttachModel3DInstance(instance);
 
             // Otra carga (o un cambio a sprite) ocurrió mientras se descargaba.
             if (token !== this._playerModelToken) {
@@ -484,6 +505,77 @@ export class ThreeWorldRenderer {
         this.playerModel = null;
     }
 
+    // ------------------------------------------------------------------
+    // TERRENO: altura del suelo bajo un punto (x, z)
+    // ------------------------------------------------------------------
+
+    /**
+     * Registra las mallas de `root` marcadas con userData.walkable = true
+     * como superficies sobre las que los personajes pueden caminar.
+     * @param {any} root
+     */
+    registerWalkable(root) {
+        if (!root) return;
+        root.updateMatrixWorld(true);
+        root.traverse((/** @type {any} */ o) => {
+            if (o.isMesh && o.userData?.walkable === true && !this._walkables.includes(o)) {
+                this._walkables.push(o);
+            }
+        });
+    }
+
+    /** @param {any} root */
+    unregisterWalkable(root) {
+        if (!root) return;
+        const set = new Set();
+        root.traverse((/** @type {any} */ o) => set.add(o));
+        this._walkables = this._walkables.filter((m) => !set.has(m));
+    }
+
+    /**
+     * Devuelve la altura (world Y) de la superficie caminable más alta bajo (x, z)
+     * que no esté por encima de `maxY`. Si no hay nada, devuelve 0 (suelo base).
+     * Para NPCs usar: renderer.getGroundHeight(x, z).
+     * @param {number} x
+     * @param {number} z
+     * @param {number} [maxY]
+     */
+    getGroundHeight(x, z, maxY = 50) {
+        if (this._walkables.length === 0) return 0;
+        this._groundRayOrigin.set(x, maxY, z);
+        this._groundRaycaster.set(this._groundRayOrigin, this._groundRayDir);
+        this._groundRaycaster.near = 0;
+        this._groundRaycaster.far = maxY + 10;
+        const hits = this._groundRaycaster.intersectObjects(this._walkables, false);
+        // La primera intersección es la más cercana al origen (la más alta bajo maxY).
+        return hits.length > 0 ? Math.max(0, hits[0].point.y) : 0;
+    }
+
+    /**
+     * Calcula la altura suavizada del jugador y la guarda en this.playerGroundY.
+     * @param {number} x
+     * @param {number} z
+     * @param {number} dt
+     */
+    _updatePlayerGround(x, z, dt) {
+        const limit = this._groundInitialized
+            ? this.playerGroundY + this.maxStepUp
+            : 50;
+        const targetY = this.getGroundHeight(x, z, limit);
+
+        if (!this._groundInitialized) {
+            this.playerGroundY = targetY;
+            this._groundInitialized = true;
+        } else {
+            const k = 1 - Math.exp(-this.groundFollowSpeed * Math.max(dt, 0));
+            this.playerGroundY += (targetY - this.playerGroundY) * k;
+            if (Math.abs(targetY - this.playerGroundY) < 0.0005) {
+                this.playerGroundY = targetY;
+            }
+        }
+        return this.playerGroundY;
+    }
+
     /**
      * @param {{x:number,y:number,direction?:string,state?:string,Stats?:any}} position
      * @param {{x:number,y:number,z?:number}} [cameraTarget]
@@ -491,9 +583,12 @@ export class ThreeWorldRenderer {
      */
 
     updatePlayer(position, cameraTarget, dt = 1 / 60) {
+        // ⛰️ Altura del terreno bajo los pies del jugador.
+        const groundY = this._updatePlayerGround(position.x, position.y, dt);
+
         // 🧊 Modelo 3D del jugador (si existe).
         if (this.playerModel) {
-            this.playerModel.setPosition(position.x, position.y);
+            this.playerModel.setPosition(position.x, position.y, groundY);
             this.playerModel.setYaw(
                 this.model3d.resolveYaw(position, this.camera),
                 dt
@@ -506,7 +601,7 @@ export class ThreeWorldRenderer {
         if (this.playerSprite) {
             this.playerSprite.position.set(
                 position.x,
-                0,
+                groundY,
                 position.y
             );
 
@@ -522,7 +617,7 @@ export class ThreeWorldRenderer {
                 cameraTarget.y,
                 cameraTarget.z ?? cameraTarget.y
             )
-            : new THREE.Vector3(position.x, 0, position.y);
+            : new THREE.Vector3(position.x, groundY, position.y);
 
         this.target.lerp(target, 0.14);
 
@@ -532,13 +627,13 @@ export class ThreeWorldRenderer {
             const k = 0.5 / Math.max(this._sunDir.y, 0.25); // más larga con sol bajo
             this.playerShadow.position.set(
                 position.x - this._sunDir.x * k * 0.5,
-                0.03,
+                groundY + 0.03,
                 position.y - this._sunDir.z * k * 0.5
             );
         }
         // Importante: orientar después de actualizar la cámara.
         this.updatePlayerBillboard();
-        this.updateCharacterAreaLight(position);
+        this.updateCharacterAreaLight(position, groundY);
     }
 
 
@@ -632,6 +727,7 @@ export class ThreeWorldRenderer {
             this.worldGroup = null;
         }
         this.ground = null;
+        this.worldBody = null;
     }
 
     dispose() {
@@ -935,12 +1031,12 @@ export class ThreeWorldRenderer {
      * Actualiza la posición de la iluminación local.
      * @param {{ x: any; y: any; }} position
      */
-    updateCharacterAreaLight(position) {
+    updateCharacterAreaLight(position, groundY = 0) {
         if (!position) return;
 
         this.characterAreaLight.position.set(
             position.x,
-            2.5,
+            groundY + 2.5,
             position.y
         );
     }
@@ -1178,10 +1274,11 @@ export class ThreeWorldRenderer {
         const tx = Math.round(this.target.x / snap) * snap;
         const tz = Math.round(this.target.z / snap) * snap;
 
-        this.sunLight.target.position.set(tx, 0, tz);
+        const ty = this.target.y;
+        this.sunLight.target.position.set(tx, ty, tz);
         this.sunLight.position.set(
             tx + this._sunDir.x * 60,
-            this._sunDir.y * 60,
+            ty + this._sunDir.y * 60,
             tz + this._sunDir.z * 60
         );
         this.sunLight.target.updateMatrixWorld();
@@ -1229,6 +1326,142 @@ export class ThreeWorldRenderer {
     }
 
     /** Textura procedural para romper la uniformidad del suelo. */
+    /**
+     * Construye el "cuerpo" del mundo: cuatro paredes de tierra y una base,
+     * de modo que el mapa sea un bloque sólido (no una hoja plana) y no se
+     * pueda ver por debajo ni por los lados, sea cual sea el pitch.
+     * @param {{w:number,h:number,bodyDepth?:number}} map
+     * @param {any} group
+     */
+    _buildWorldBody(map, group) {
+        const THREE = this.THREE;
+        const w = map.w;
+        const h = map.h;
+        const d = map.bodyDepth ?? 14;
+
+        const earthTex = this._createEarthTexture();
+        const body = new THREE.Group();
+        body.name = "WorldBody";
+
+        /**
+         * @param {number} width  ancho del plano
+         * @param {number} height alto del plano
+         * @param {any} mat
+         * @param {number} repeatU repeticiones horizontales de la textura
+         */
+        const makePlane = (width, height, mat, repeatU) => {
+            const geo = new THREE.PlaneGeometry(width, height);
+            const uv = geo.attributes.uv;
+            for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * repeatU);
+            return new THREE.Mesh(geo, mat);
+        };
+
+        const wallMat = new THREE.MeshStandardMaterial({
+            map: earthTex,
+            roughness: 1,
+            metalness: 0,
+            side: THREE.FrontSide
+        });
+        // La textura cubre d/2 unidades de ancho para mantener la proporción.
+        const rep = (/** @type {number} */ len) => Math.max(1, len / (d / 2));
+
+        // Norte (z = 0), mira hacia -Z.
+        const north = makePlane(w, d, wallMat, rep(w));
+        north.position.set(w / 2, -d / 2, 0);
+        north.rotation.y = Math.PI;
+
+        // Sur (z = h), mira hacia +Z.
+        const south = makePlane(w, d, wallMat, rep(w));
+        south.position.set(w / 2, -d / 2, h);
+
+        // Oeste (x = 0), mira hacia -X.
+        const west = makePlane(h, d, wallMat, rep(h));
+        west.position.set(0, -d / 2, h / 2);
+        west.rotation.y = -Math.PI / 2;
+
+        // Este (x = w), mira hacia +X.
+        const east = makePlane(h, d, wallMat, rep(h));
+        east.position.set(w, -d / 2, h / 2);
+        east.rotation.y = Math.PI / 2;
+
+        // Base (mira hacia abajo).
+        const bottomMat = new THREE.MeshStandardMaterial({
+            color: 0x1c1410,
+            roughness: 1,
+            metalness: 0
+        });
+        const bottom = new THREE.Mesh(new THREE.PlaneGeometry(w, h), bottomMat);
+        bottom.rotation.x = Math.PI / 2;
+        bottom.position.set(w / 2, -d, h / 2);
+
+        for (const m of [north, south, west, east, bottom]) {
+            m.castShadow = false;
+            m.receiveShadow = false;
+            body.add(m);
+        }
+
+        group.add(body);
+        this.worldBody = body;
+    }
+
+    /**
+     * Textura vertical de estratos: labio de hierba arriba, tierra en el
+     * medio y roca oscura al fondo. Es tileable en horizontal.
+     */
+    _createEarthTexture() {
+        const THREE = this.THREE;
+        const W = 256;
+        const H = 512;
+        const c = document.createElement("canvas");
+        c.width = W;
+        c.height = H;
+        const ctx = c.getContext("2d");
+        if (ctx == null) return null;
+
+        // Degradado vertical: hierba -> tierra -> roca.
+        const grad = ctx.createLinearGradient(0, 0, 0, H);
+        grad.addColorStop(0.00, "#5f8a47");
+        grad.addColorStop(0.04, "#5f8a47");
+        grad.addColorStop(0.05, "#6b4f35");
+        grad.addColorStop(0.35, "#5a4130");
+        grad.addColorStop(0.70, "#3f3026");
+        grad.addColorStop(1.00, "#1f1813");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+
+        // Estratos horizontales suaves.
+        for (let i = 0; i < 14; i++) {
+            const y = H * 0.08 + Math.random() * H * 0.9;
+            const th = 2 + Math.random() * 7;
+            ctx.fillStyle = Math.random() > 0.5
+                ? `rgba(0,0,0,${0.06 + Math.random() * 0.1})`
+                : `rgba(255,220,180,${0.03 + Math.random() * 0.05})`;
+            ctx.fillRect(0, y, W, th);
+        }
+
+        // Manchas y piedrecitas (con wrap horizontal para que no se note el corte).
+        for (let i = 0; i < 500; i++) {
+            const x = Math.random() * W;
+            const y = H * 0.06 + Math.random() * H * 0.94;
+            const r = 1 + Math.random() * 6;
+            ctx.fillStyle = Math.random() > 0.5
+                ? `rgba(20,12,8,${0.08 + Math.random() * 0.15})`
+                : `rgba(190,160,130,${0.05 + Math.random() * 0.1})`;
+            for (const ox of [-W, 0, W]) {
+                ctx.beginPath();
+                ctx.arc(x + ox, y, r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+        return tex;
+    }
+
     _createGroundTexture() {
         const THREE = this.THREE;
         const size = 512;
@@ -1283,5 +1516,7 @@ export class ThreeWorldRenderer {
 
         return this.focusHeightAtMaxZoom * eased;
     }
+
+    
 
 }

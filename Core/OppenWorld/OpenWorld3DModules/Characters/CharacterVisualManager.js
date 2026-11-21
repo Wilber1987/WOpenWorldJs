@@ -249,6 +249,41 @@ export class CharacterVisualManager {
     }
 
     /**
+     * Orientación del modelo 3D según el contexto de uso:
+     *
+     * - `modelOrientation === "original"`: mantiene el giro de exportación.
+     *   Es el caso de los NPC en reposo (no siguen a la cámara).
+     * - `modelOrientation = {x, y}`: mira hacia ese punto del mapa.
+     *   Es el caso de un NPC interactuando con el jugador.
+     * - Sin la opción: sigue la dirección relativa a la cámara
+     *   (jugador y followers, comportamiento ya existente).
+     *
+     * Los personajes con sprite ignoran esta opción.
+     *
+     * @param {any} character
+     * @param {any} options
+     * @returns {number} radianes
+     */
+    _resolveModelYaw(character, options = {}) {
+        const target = options.modelOrientation;
+        const manager = this.engine.renderer?.model3d;
+
+        if (target === "original") {
+            return manager?.resolveOriginalYaw
+                ? manager.resolveOriginalYaw(character)
+                : 0;
+        }
+
+        if (target && typeof target === "object") {
+            return manager?.resolveYawTowards
+                ? manager.resolveYawTowards(character, target)
+                : 0;
+        }
+
+        return this._resolveYaw(character);
+    }
+
+    /**
      * Delta de tiempo para animar el modelo (no altera la animación de sprites).
      * @param {any} entry
      */
@@ -294,7 +329,7 @@ export class CharacterVisualManager {
      * El sprite se mantiene como respaldo hasta que el modelo esté listo.
      * @param {any} character
      * @param {any} entry
-     * @param {{ visible?: boolean, height?: number, width?: number }} options
+     * @param {{ visible?: boolean, height?: number, width?: number, modelOrientation?: "original" | {x:number, y:number} }} options
      */
     _updateModel(character, entry, options = {}) {
         const config = this._getModelConfig(character);
@@ -304,7 +339,7 @@ export class CharacterVisualManager {
             config.height ??
             options.height ??
             this.engine.options?.npcHeight ??
-            1.6;
+            3;
 
         const key = `${config.url}|${height}`;
 
@@ -344,7 +379,7 @@ export class CharacterVisualManager {
                     this._syncIndicator(entry);
 
                     instance.setPosition(character.x ?? 0, character.y ?? 0);
-                    instance.setYaw(this._resolveYaw(character));
+                    instance.setYaw(this._resolveModelYaw(character, options));
                     instance.setState(character.state ?? "idle");
                     instance.setVisible(options.visible !== false);
                 })
@@ -370,7 +405,7 @@ export class CharacterVisualManager {
         entry.height = model.height;
 
         model.setPosition(character.x ?? 0, character.y ?? 0);
-        model.setYaw(this._resolveYaw(character), dt);
+        model.setYaw(this._resolveModelYaw(character, options), dt);
         model.setState(character.state ?? "idle");
         model.update(dt);
     }
@@ -378,7 +413,7 @@ export class CharacterVisualManager {
     /**
      * Actualiza posición, textura y orientación del personaje.
      * @param {any} character
-     * @param {{ visible?: boolean, height?: number, width?: number }} [options]
+     * @param {{ visible?: boolean, height?: number, width?: number, modelOrientation?: "original" | {x:number, y:number} }} [options]
      */
     update(character, options = {}) {
         const entry = this.ensure(character);
@@ -387,22 +422,109 @@ export class CharacterVisualManager {
         const is3DModel = this._is3DModel(character);
 
         if (is3DModel) {
-            this._updateModel(character, entry, options);
-        } else if (entry.model || entry.modelKey) {
+            this._ensureModelLoaded(character, entry, options);
+            this._updateModelInstance(character, entry, options);
+        } else {
             // El personaje volvió a usar sprites.
-            this._releaseModel(entry);
+            if (entry.model || entry.modelKey) {
+                this._releaseModel(entry);
+            }
+            this._updateSprite(character, entry, options);
+        }
+    }
+
+    /**
+     * Carga el modelo 3D si es necesario (una sola vez por personaje + configuración).
+     * @param {any} character
+     * @param {any} entry
+     * @param {any} options
+     */
+    _ensureModelLoaded(character, entry, options) {
+        const config = this._getModelConfig(character);
+        if (!config?.url) return;
+
+        const height = config.height ?? options.height ?? this.engine.options?.npcHeight ?? 3;
+        const key = `${config.url}|${height}`;
+
+        // Ya está cargado o falló previamente
+        if (entry.modelKey === key) return;
+        if (entry.modelFailedKey === key) return;
+
+        // Limpiar modelo anterior si existe
+        this._releaseModel(entry);
+        entry.modelKey = key;
+
+        const manager = this.engine.renderer?.model3d;
+        if (!manager) {
+            entry.modelKey = null;
+            return;
         }
 
+        // Carga asíncrona
+        manager.create(character, { height })
+            .then((instance) => {
+                // Verificar que el personaje no cambió de modelo mientras cargaba
+                if (entry.modelKey !== key || this.visuals.get(character) !== entry) {
+                    instance.dispose();
+                    return;
+                }
+
+                entry.model = instance;
+                this.group.add(instance.root);
+                entry.width = instance.width;
+                entry.height = instance.height;
+
+                // Mover el indicador al modelo 3D
+                if (entry.indicator) {
+                    instance.root.add(entry.indicator);
+                }
+                this._syncIndicator(entry);
+            })
+            .catch((error) => {
+                console.warn(`⚠️ No se pudo cargar el modelo 3D de ${character?.Name ?? "NPC"}; se usará el sprite.`, error);
+                entry.modelFailedKey = key;
+                if (entry.modelKey === key) entry.modelKey = null;
+            });
+    }
+
+    /**
+     * Actualiza la instancia del modelo 3D (posición, rotación, estado, animación).
+     * Solo se ejecuta si el modelo ya está cargado.
+     * @param {any} character
+     * @param {any} entry
+     * @param {any} options
+     */
+    _updateModelInstance(character, entry, options) {
+        const model = entry.model;
+        if (!model) return;
+
+        const visible = options.visible !== false;
+        model.setVisible(visible);
+        if (!visible) return;
+
+        const dt = this._autoDt(entry);
+
+        entry.height = model.height;
+        model.setPosition(character.x ?? 0, character.y ?? 0);
+        model.setYaw(this._resolveModelYaw(character, options), dt);
+        model.setState(character.state ?? "idle");
+        model.update(dt);
+    }
+
+    /**
+     * Actualiza el sprite 2D (fallback cuando no hay modelo 3D).
+     * @param {any} character
+     * @param {any} entry
+     * @param {any} options
+     */
+    _updateSprite(character, entry, options) {
         const visible = options.visible !== false;
         const source = visible ? this.resolveSource(character) : null;
 
         entry.mesh.visible = !!source;
+        if (!source) return;
 
-        if (!source) {
-            if (is3DModel && entry.model) entry.mesh.visible = false;
-            return;
-        }
-
+        // Actualizar textura si cambió
         if (source !== entry.lastSource) {
             const texture = this.engine.renderer.textureManager?.get(source);
             if (!texture) return;
@@ -410,18 +532,12 @@ export class CharacterVisualManager {
             const image = texture.image;
             const imageWidth = image?.naturalWidth || image?.width || 3;
             const imageHeight = image?.naturalHeight || image?.height || 2;
-
             const aspect = imageWidth / imageHeight;
 
-            const height =
-                options.height ??
-                this.engine.options?.npcHeight ??
-                1.6;
-
+            const height = options.height ?? this.engine.options?.npcHeight ?? 3;
             const width = options.width ?? height * aspect;
 
             entry.mesh.geometry.dispose();
-
             const geometry = new this.THREE.PlaneGeometry(width, height);
             geometry.translate(0, height / 2, 0);
 
@@ -434,27 +550,14 @@ export class CharacterVisualManager {
             entry.height = height;
         }
 
-        entry.mesh.position.set(
-            character.x ?? 0,
-            0,
-            character.y ?? 0
-        );
+        // Actualizar posición y rotación del sprite
+        entry.mesh.position.set(character.x ?? 0, 0, character.y ?? 0);
 
         const camera = this.engine.renderer.camera;
-
         const dx = camera.position.x - entry.mesh.position.x;
         const dz = camera.position.z - entry.mesh.position.z;
 
-        entry.mesh.rotation.set(
-            0,
-            Math.atan2(dx, dz),
-            0
-        );
-
-        // 🧊 El modelo 3D sustituye al sprite una vez cargado.
-        if (is3DModel && entry.model) {
-            entry.mesh.visible = false;
-        }
+        entry.mesh.rotation.set(0, Math.atan2(dx, dz), 0);
     }
 
     /**

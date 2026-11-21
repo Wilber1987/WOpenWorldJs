@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Three.js to GLB Converter</title>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            max-width: 900px;
+            margin: 40px auto;
+            padding: 0 20px;
+            background: #121212;
+            color: #e0e0e0;
+        }
+        h1 { color: #ffffff; font-size: 1.5rem; }
+        p { color: #aaa; font-size: 0.95rem; }
+        textarea {
+            width: 100%;
+            height: 300px;
+            background: #1e1e1e;
+            color: #d4d4d4;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 14px;
+            padding: 15px;
+            border: 1px solid #333;
+            border-radius: 6px;
+            box-sizing: border-box;
+            resize: vertical;
+        }
+        button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 1rem;
+            font-weight: 600;
+            border-radius: 6px;
+            cursor: pointer;
+            margin-top: 15px;
+            transition: background 0.2s;
+        }
+        button:hover { background: #1d4ed8; }
+        #status {
+            margin-top: 15px;
+            font-weight: 500;
+            font-size: 0.95rem;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Generador de archivos .glb desde Three.js</h1>
+    <p>Pega tu código de construcción 3D. El script debe asignar el objeto final (Mesh, Group o Scene) a una variable llamada <code>exportObject</code>.</p>
+
+    <textarea id="codeEditor">// Ejemplo: Crear una caja procedural reutilizando tus parámetros
+const geometry = new THREE.BoxGeometry(2, 2, 2);
+const material = new THREE.MeshStandardMaterial({ 
+    color: 0x996633, 
+    roughness: 0.85 
+});
+
+// Asigna el resultado a 'exportObject'
+exportObject = new THREE.Mesh(geometry, material);
+exportObject.position.set(0, 1, 0);</textarea>
+
+    <br>
+    <button id="btnExport">Generar y Descargar .glb</button>
+    <div id="status"></div>
+
+    <!-- Importmap para cargar Three.js modular desde CDN -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+        const btnExport = document.getElementById('btnExport');
+        const codeEditor = document.getElementById('codeEditor');
+        const statusDiv = document.getElementById('status');
+
+        btnExport.addEventListener('click', async () => {
+            statusDiv.style.color = "#fbbf24";
+            statusDiv.innerText = "Procesando y generando GLB...";
+
+            try {
+                const userCode = codeEditor.value;
+                
+                // Entorno controlado de ejecución que inyecta 'THREE' y captura 'exportObject'
+                const evaluator = new Function('THREE', `
+                    let exportObject = null;
+                    ${userCode}
+                    return exportObject;
+                `);
+
+                const obj = evaluator(THREE);
+
+                if (!obj || !(obj instanceof THREE.Object3D)) {
+                    throw new Error("El código ejecutado no asignó un objeto 3D válido a la variable 'exportObject'.");
+                }
+
+                const exporter = new GLTFExporter();
+                
+                exporter.parse(
+                    obj,
+                    (gltfBuffer) => {
+                        const blob = new Blob([gltfBuffer], { type: 'model/gltf-binary' });
+                        const url = URL.createObjectURL(blob);
+                        
+                        const link = document.createElement('a');
+                        link.href = url;
+                        link.download = 'modelo_procedural.glb';
+                        link.click();
+                        
+                        URL.revokeObjectURL(url);
+                        statusDiv.style.color = "#4ade80";
+                        statusDiv.innerText = "¡Modelo .glb generado y descargado con éxito!";
+                    },
+                    (error) => {
+                        console.error(error);
+                        statusDiv.style.color = "#f87171";
+                        statusDiv.innerText = "Error en el GLTFExporter: " + error.message;
+                    },
+                    { binary: true }
+                );
+
+            } catch (err) {
+                console.error(err);
+                statusDiv.style.color = "#f87171";
+                statusDiv.innerText = "Error de sintaxis o ejecución: " + err.message;
+            }
+        });
+    </script>
+</body>
+</html>
