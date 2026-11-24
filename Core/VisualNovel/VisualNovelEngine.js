@@ -13,12 +13,20 @@ import { VisualNovelView } from './VidualNovelView.js';
 import { TimeSystem } from '../Common/TimeSystem.js';
 import { SaveSystem } from '../Common/SaveSystem.js';
 import { FlowData } from './VisualNovelModules.js';
+import { WorldTimeSystem } from '../OppenWorld/OpenWorld3DModules/Modules/WorldTimeSystem.js';
 
 /**
  * Visual Novel Engine - Con CommandProcessor Separado
  * MANTIENE COMPATIBILIDAD TOTAL CON FLOW.X EXISTENTE
  */
 export class VisualNovelEngine {
+    /**
+     * @param {WorldTimeSystem} WorldTimeSystem
+     */
+    SetWorldTimeSystem(WorldTimeSystem) {
+        this.WorldTimeSystem  = WorldTimeSystem
+        this.TimeSystem = new TimeSystem(this, this.WorldTimeSystem);
+    }
     constructor() {
         // ==================== ESTADO COMPATIBLE (NO CAMBIAR) ====================
         /** @type {boolean} */
@@ -91,10 +99,11 @@ export class VisualNovelEngine {
             characterSprites: this.UI.GetUIElement('character-sprites'),
             characterView: this.UI.GetUIElement('character-view-container'),
         };
+        this.WorldTimeSystem = new WorldTimeSystem();
 
         // ==================== TIME SYSTEM COMPATIBLE (NO CAMBIAR) ====================
         /** @type {TimeSystem} */
-        this.TimeSystem = new TimeSystem(this);
+        this.TimeSystem = new TimeSystem(this, this.WorldTimeSystem);
 
         // ==================== AUDIO COMPATIBLE ====================
         /** @type {HTMLAudioElement[]} */

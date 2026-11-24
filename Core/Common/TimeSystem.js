@@ -1,7 +1,7 @@
 //@ts-check
 
 import { VisualNovelEngine } from "../VisualNovel/VisualNovelEngine.js";
-import { WorldTimeSystem } from "../OppenWorld/OpenWorld3DModules/WorldTimeSystem.js";
+import { WorldTimeSystem } from "../OppenWorld/OpenWorld3DModules/Modules/WorldTimeSystem.js";
 
 /**
  * @typedef {Object} CurrentTime

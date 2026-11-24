@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Editor de mapas</title>
+    <style>
+        :root {
+            --bg: #f4f4f2;
+            --pn: #fff;
+            --tx: #222;
+            --mu: #777;
+            --bd: #d6d6d2;
+            --ac: #2a7ab5;
+            box-sizing: border-box;
+            padding-top: env(safe-area-inset-top, 0px);
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+            color-scheme: light
+        }
+
+        @media(prefers-color-scheme:dark) {
+            :root:not([data-theme="light"]) {
+                --bg: #17181a;
+                --pn: #202225;
+                --tx: #e6e6e6;
+                --mu: #999;
+                --bd: #35383c;
+                --ac: #5aa9e6;
+                color-scheme: dark
+            }
+        }
+
+        * {
+            box-sizing: border-box
+        }
+
+        html,
+        body {
+            height: 100%;
+            margin: 0
+        }
+
+        body {
+            background: var(--bg);
+            color: var(--tx);
+            font: 13px system-ui, sans-serif;
+            display: flex;
+            flex-direction: column
+        }
+
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            align-items: center;
+            padding: 6px 8px;
+            background: var(--pn);
+            border-bottom: 1px solid var(--bd)
+        }
+
+        header .sp {
+            flex: 1
+        }
+
+        button,
+        input,
+        select,
+        textarea {
+            font: inherit;
+            color: var(--tx);
+            background: var(--bg);
+            border: 1px solid var(--bd);
+            border-radius: 5px;
+            padding: 4px 7px
+        }
+
+        button {
+            cursor: pointer
+        }
+
+        button:hover {
+            border-color: var(--ac)
+        }
+
+        button.pri {
+            background: var(--ac);
+            color: #fff;
+            border-color: var(--ac)
+        }
+
+        button.on {
+            border-color: var(--ac);
+            color: var(--ac)
+        }
+
+        input[readonly] {
+            opacity: .7
+        }
+
+        input[type=number] {
+            width: 62px
+        }
+
+        input[type=color] {
+            padding: 0;
+            width: 34px;
+            height: 24px
+        }
+
+        main {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 230px 1fr 250px;
+            min-height: 0
+        }
+
+        aside {
+            background: var(--pn);
+            overflow: auto;
+            padding: 8px;
+            min-height: 0
+        }
+
+        #lib {
+            border-right: 1px solid var(--bd)
+        }
+
+        #props {
+            border-left: 1px solid var(--bd)
+        }
+
+        details {
+            margin-bottom: 4px
+        }
+
+        summary {
+            cursor: pointer;
+            font-weight: 600;
+            padding: 3px 0
+        }
+
+        .it {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            width: 100%;
+            text-align: left;
+            margin: 2px 0;
+            padding: 3px 6px
+        }
+
+        .ic {
+            width: 26px;
+            height: 26px;
+            flex: none;
+            border-radius: 4px
+        }
+
+        .it.act {
+            background: var(--ac);
+            color: #fff;
+            border-color: var(--ac)
+        }
+
+        #cvw {
+            position: relative;
+            min-width: 0;
+            min-height: 0
+        }
+
+        canvas#cv {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+            cursor: default
+        }
+
+        .row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            margin: 4px 0
+        }
+
+        .row label {
+            color: var(--mu)
+        }
+
+        .row input[type=text],
+        .row select {
+            width: 130px
+        }
+
+        h4 {
+            margin: 10px 0 4px;
+            color: var(--mu);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px
+        }
+
+        #tabs {
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap
+        }
+
+        #dlg {
+            position: fixed;
+            inset: 0;
+            background: #000a;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 9
+        }
+
+        #dlg>div {
+            background: var(--pn);
+            width: min(900px, 94vw);
+            height: 86vh;
+            display: flex;
+            flex-direction: column;
+            padding: 10px;
+            border-radius: 8px;
+            gap: 8px
+        }
+
+        #dlg pre {
+            flex: 1;
+            margin: 0;
+            overflow: auto;
+            background: var(--bg);
+            border: 1px solid var(--bd);
+            padding: 8px;
+            font: 12px/1.4 ui-monospace, monospace;
+            border-radius: 5px
+        }
+
+        .hint {
+            color: var(--mu);
+            font-size: 11px;
+            margin-top: 8px
+        }
+
+        @media(max-width:800px) {
+            main {
+                grid-template-columns: 1fr;
+                grid-template-rows: 160px 1fr 190px
+            }
+
+            #lib,
+            #props {
+                border: 0
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <div id="tabs"></div><button id="addMap">+ Mapa</button><button id="delMap">Quitar</button>
+        <span class="sp"></span>
+        <label>Grupo <input id="grp" type="text" size="12" placeholder="ej. alejandria"
+                title="Prefijo para los mapas: grupo_m1, grupo_m2…"></label>
+        <label>ID <input id="mid" type="text" size="14" readonly title="Se genera a partir del grupo"></label>
+        <label>Tamaño <input id="msz" type="number" min="10" max="400"></label>
+        <label>Fondo <input id="mbg" type="color"></label>
+        <label>Spawn <input id="sx" type="number"> <input id="sy" type="number"></label>
+        <label>Anclaje <select id="anc">
+                <option value="corner">esquina</option>
+                <option value="center">centro</option>
+            </select></label>
+        <label>Snap <select id="snap">
+                <option>0</option>
+                <option selected>0.5</option>
+                <option>1</option>
+            </select></label>
+        <button id="saveP">Guardar .json</button><button id="loadP">Abrir .json</button>
+        <button id="exp" class="pri">Generar código</button>
+        <input id="file" type="file" accept=".json" hidden>
+    </header>
+    <main>
+        <aside id="lib">
+            <div class="row"><button id="tool0" style="flex:1">Cursor (Esc)</button></div>
+            <div id="tinfo" class="hint" style="margin:0 0 6px"></div><input id="q" placeholder="Buscar elemento…"
+                style="width:100%;margin-bottom:6px">
+            <div id="cats"></div>
+            <div class="hint"><b>Clic izquierdo</b>: colocar el elemento activo (arrastra para dibujar áreas: césped,
+                calles, caminos).<br><b>Clic derecho</b>: mover / escalar / rotar el objeto seleccionado, o desplazar la
+                vista si pulsas en vacío. Rueda: zoom.</div>
+        </aside>
+        <div id="cvw"><canvas id="cv"></canvas></div>
+        <aside id="props"></aside>
+    </main>
+    <div id="dlg">
+        <div>
+            <div style="display:flex;gap:6px"><b style="flex:1">Código generado</b><button
+                    id="cp">Copiar</button><button id="dl" class="pri">Descargar .js</button><button
+                    id="cl">Cerrar</button></div>
+            <pre id="out"></pre>
+        </div>
+    </div>
+    <script>
+        const B = "../../WOpenWorldJs/Core/OppenWorld/OpenWorld3DModules/Objects/", $ = i => document.getElementById(i);
+        /* Catalogo: "Nombre,ancho,fondo,color[,modulo];prop:tipo:default" tipos n=numero c=color s=texto b=bool */
+        const CAT = [
+            ["Estructuras", "Structures/House.js", [
+                "House,8,8,#c9a27a;width,Structures/ModernHouse.js:n:8;depth:n:8;height:n:7;wallsColor:c:#d8c3a5;roofColor:c:#713c32;doorColor:c:#593b2b;smoke:b:0;name:s:",
+                
+                
+                "HouseGLB1,8,8,#c9a27a;width,Structures/HouseResource.js:n:8;depth:n:8;height:n:7;wallsColor:c:#d8c3a5;roofColor:c:#713c32;doorColor:c:#593b2b;smoke:b:0;name:s:",
+                "HouseGLB2,8,8,#c9a27a;width,Structures/HouseResource.js:n:8;depth:n:8;height:n:7;wallsColor:c:#d8c3a5;roofColor:c:#713c32;doorColor:c:#593b2b;smoke:b:0;name:s:",
+                "HouseGLB3,8,8,#c9a27a;width,Structures/HouseResource.js:n:8;depth:n:8;height:n:7;wallsColor:c:#d8c3a5;roofColor:c:#713c32;doorColor:c:#593b2b;smoke:b:0;name:s:",
+                "MineGLB,8,8,#c9a27a;width,Structures/HouseResource.js:n:8;depth:n:8;height:n:7;wallsColor:c:#d8c3a5;roofColor:c:#713c32;doorColor:c:#593b2b;smoke:b:0;name:s:",
+                "TesureChestGLB,8,8,#c9a27a;width,Structures/HouseResource.js:n:8;depth:n:8;height:n:7;wallsColor:c:#d8c3a5;roofColor:c:#713c32;doorColor:c:#593b2b;smoke:b:0;name:s:",
+                
+                
+                "ModernHouse,10,10,#cfcfcf,Structures/ModernHouse.js;width:n:10;depth:n:10;height:n:4.8;wallsColor:c:#d8c3a5;roofColor:c:#713c32;name:s:",
+                "ModernVilla,14,12,#f5f4f0,Structures/ModernVilla.js;wallsColor:c:#f5f4f0;height:n:12;concreteColor:c:#b7b0a6;accentColor:c:#b0245e;interactionKey:s:E",
+                "Box,1.5,1.5,#6688aa,Structures/Box.js;width:n:1.5;height:n:1.5;depth:n:1.5;color:c:#6688aa"]],
+            ["Vegetación", "Vegetation/Tree.js", [
+                "Tree,2,2,#2f7a2f;height:n:6;canopyRadius:n:2.5;leafColor:c:#3a7d2a;trunkCollisionRadius:n:0.4",
+                "Bush,1.2,1.2,#3f7a30,Vegetation/Bush.js;shape:s:sphere;height:n:1;radius:n:0.6;leafColor:c:#35682a;blocks:b:1"]],
+            ["Castillo", "Structures/CastleMaterials.js", [
+                "CastleWall,8,1.5,#8a8a96;length:n:8;height:n:4.5",
+                "CastleCorner,2,2,#7a7a86;size:n:2;height:n:4.5",
+                "CastleRoundTower,4,4,#6e6e7a;radius:n:2;height:n:9",
+                "CastleKeep,5,5,#5a5a66;size:n:5;height:n:15;floors:n:4",
+                "CastlePortcullis,3,1,#444;",
+                "CastleBanner,1,1,#2050c0;bannerColor:c:#2050c0"]],
+            ["Pueblo", "Miscellaneous/VillageObject.js", [
+                "WoodenCrate,0.8,0.8,#a67c4a;size:n:0.8;open:b:0", "WoodenBarrel,1,1,#8a5a30;content:s:wine",
+                "WoodenBench,2,0.6,#9a6a3a;length:n:2", "StoneWell,2,2,#999;", "MarketStall,3,2,#b5542a;fabricColor:s:red",
+                "Awning,3,1,#c04040;width:n:3;fabricColor:s:red", "HangingSign,1,0.4,#b08040;signText:s:INN"]],
+            ["Moderno exterior", "Miscellaneous/ModernExteriors.js", [
+                "StreetLampModern,0.6,0.6,#ccc;", "ModernCar,4,2,#2a3a5a;carColor:c:#2a3a5a", "EVCharger,1,0.6,#3a8;", "Bicycle,1.6,0.6,#c8502a;frameColor:c:#c8502a",
+                "TrashBinSet,1.5,0.7,#567;count:n:3", "MailboxModern,0.6,0.6,#789;", "HouseNumberSign,1,0.3,#aaa;number:s:150", "SecurityCamera,0.5,0.5,#333;",
+                "PathBollard,0.4,0.4,#888;", "PlanterModern,1.2,1.2,#5a8a4a;plantHeight:n:0.8", "PoolModern,6,3,#4aa8d8;width:n:6;depth:n:3",
+                "SunLounger,2,0.8,#e8e4dc;", "ParasolModern,2,2,#e8e4dc;canopyColor:c:#e8e4dc", "PergolaModern,4,3,#a08060;width:n:4;depth:n:3",
+                "BBQGrill,1,0.8,#333;", "FirePitModern,1.5,1.5,#c60;", "ACUnit,1,0.5,#bbb;", "SolarPanel,2,1,#246;", "FenceModernPanel,3,0.2,#777;length:n:3"]],
+            ["Interiores", "Miscellaneous/ModernInteriors.js", [
+                "ApartmentShell,24,20,#bbb;width:n:24;depth:n:20;cols:n:4;rows:n:3;humanHeight:n:1.8;wallHeight:n:3;wallThickness:n:0.22;doorWidth:n:1.8;doorHeight:n:2.4",
+                "BedModern,2,2.2,#c88;", "WardrobeModern,1.8,0.7,#a86;", "FloorLampModern,0.5,0.5,#eda;", "RugModern,2.4,1.7,#a88868;width:n:2.4;depth:n:1.7;rugColor:c:#a88868",
+                "HousePlantIndoor,0.6,0.6,#4a8;", "TVModern,1.6,0.3,#222;", "SofaModern,2.2,1,#789;", "BookshelfModern,1.5,0.4,#864;", "PendantLamp,0.6,0.6,#fd8;",
+                "KitchenCounter,2.4,0.7,#ccc;length:n:2.4", "FridgeModern,0.8,0.7,#ddd;", "WashingMachine,0.7,0.7,#eee;", "DiningTableModern,1.6,1,#a97;",
+                "ChairModern,0.5,0.5,#876;", "ShowerCabin,1,1,#9cd;", "ToiletModern,0.5,0.7,#fff;", "DeskComputer,1.4,0.7,#986;"]],
+            ["Calles", "Structures/Streets.js", [
+                "PavedStreet,8,30,#555;width:n:8;depth:n:30;laneCount:n:1;hasSidewalks:b:0;hasCurbs:b:0", "Crosswalk,3,5,#ddd;width:n:3;depth:n:5;stripeCount:n:4;wearLevel:n:0.4",
+                "DirtPath,4,10,#9a7a50;width:n:4;depth:n:10", "GrassPatch,10,10,#4c9a3a;width:n:10;depth:n:10;density:n:300",
+                "TrafficLight,1,1,#e44,Miscellaneous/StreetObjects.js;startPhase:s:green;hasPedestrian:b:0", "StreetSign,0.6,0.6,#e84,Miscellaneous/StreetObjects.js;signType:s:stop;speedLimit:n:30",
+                "Manhole,1,1,#333,Miscellaneous/StreetObjects.js;worn:n:0.5"]],
+            ["Parque", "Miscellaneous/ParkElements.js", [
+                "ParkBench,1.8,0.6,#9a6a3a;", "PicnicTable,2,1.6,#a07040;", "ParkFountain,4.4,4.4,#6ab;radius:n:2.2", "PlaygroundSlide,2,3,#e84040;slideColor:c:#e84040",
+                "ParkSwing,3,2,#c84;seatCount:n:2", "Gazebo,5,5,#8a2a2a;radius:n:2.5;roofColor:c:#8a2a2a", "FlowerBed,2,1.5,#d6a;width:n:2;depth:n:1.5",
+                "ParkLamp,0.5,0.5,#fd6;", "ParkTrashCan,0.6,0.6,#566;", "Statue,1.5,1.5,#aaa;style:s:figure", "ParkPath,3,20,#c8b080;width:n:3;depth:n:20"]]
+        ];
+        const D = {};
+        CAT.forEach(([cn, base, arr]) => arr.forEach(s => {
+            const [h, ...ps] = s.split(";"); const [name, w, d, col, mod] = h.split(",");
+            D[name] = { name, w: +w, d: +d, col, cat: cn, mod: B + (mod || base), props: ps.filter(Boolean).map(x => { const [k, t, ...v] = x.split(":"); return { k, t, def: t == "n" ? +v[0] : t == "b" ? v[0] == "1" : v.join(":") } }) }
+        }));
+
+        /* ---------- estado ---------- */
+        let S = { maps: [], cur: 0, sel: null, anchor: "corner", snap: .5, tool: null, group: "" }, uid = 1;
+        const newMap = (id) => ({ id, size: 150, bg: "#4c9a3a", sx: 30, sy: 50, objs: [] });
+        try { const t = localStorage.getItem("mapEditor"); if (t) { S = Object.assign(S, JSON.parse(t)); S.sel = null; S.tool = null } } catch (e) { }
+        if (typeof S.group != "string") S.group = "";
+        if (!S.maps.length) S.maps.push(newMap("Estructuras"));
+        uid = 1 + Math.max(0, ...S.maps.flatMap(m => m.objs.map(o => o.id)));
+        const M = () => S.maps[S.cur], O = () => M().objs.find(o => o.id === S.sel);
+        const save = () => { try { localStorage.setItem("mapEditor", JSON.stringify(S)) } catch (e) { } };
+        const rnd = n => +(+n).toFixed(2), sn = v => S.snap > 0 ? Math.round(v / S.snap) * S.snap : v;
+        const cleanName = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/[^\w]+/g, "_").replace(/^_+|_+$/g, "");
+        /* Con grupo: los mapas se llaman grupo_m1, grupo_m2, … */
+        function renumber() { if (S.group) S.maps.forEach((m, i) => m.id = S.group + "_m" + (i + 1)) }
+
+        function fp(o) {
+            const d = D[o.type], p = o.p, g = k => p[k]; let w = d.w, h = d.d;
+            if (g("width") !== undefined) w = g("width"); else if (g("length") !== undefined) w = g("length"); else if (g("size") !== undefined) w = g("size"); else if (g("radius") !== undefined) w = g("radius") * 2;
+            if (g("depth") !== undefined) h = g("depth"); else if (g("size") !== undefined) h = g("size"); else if (g("radius") !== undefined) h = g("radius") * 2;
+            return { w: Math.max(w, .4), d: Math.max(h, .4) }
+        }
+        const off = f => S.anchor == "center" ? [-f.w / 2, -f.d / 2] : [0, 0];
+
+        /* ---------- iconos (vista en planta) ---------- */
+        const hx = c => { c = String(c).replace("#", ""); if (c.length == 3) c = [...c].map(x => x + x).join(""); const n = parseInt(c, 16); return isNaN(n) ? 0x888888 : n };
+        const shade = (c, a) => { const n = hx(c), f = v => Math.max(0, Math.min(255, Math.round(a < 0 ? v * (1 + a) : v + (255 - v) * a))); return "#" + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(f).map(v => v.toString(16).padStart(2, "0")).join("") };
+        const colorOf = o => { const p = o.p, c = [p.roofColor, p.canopyColor, p.wallsColor, p.leafColor, p.carColor, p.frameColor, p.bannerColor, p.slideColor, p.rugColor, p.color].find(v => typeof v == "string" && v[0] == "#"); return c || D[o.type].col };
+        /* k: ayudantes con coordenadas fraccionarias (0..1) del recuadro del objeto */
+        function mkK(x, w, h) {
+            const L = Math.min(w, h), st = (s, lw) => { x.strokeStyle = s; x.lineWidth = L * (lw || .045) };
+            return {
+                w, h,
+                r(a, b, c, d, f, s) { if (f) { x.fillStyle = f; x.fillRect(a * w, b * h, c * w, d * h) } if (s) { st(s); x.strokeRect(a * w, b * h, c * w, d * h) } },
+                e(cx, cy, rx, ry, f, s) { x.beginPath(); x.ellipse(cx * w, cy * h, rx * w, ry * h, 0, 0, 6.2832); if (f) { x.fillStyle = f; x.fill() } if (s) { st(s); x.stroke() } },
+                l(a, b, c, d, s, lw) { st(s, lw); x.beginPath(); x.moveTo(a * w, b * h); x.lineTo(c * w, d * h); x.stroke() },
+                p(pts, f, s) { x.beginPath(); pts.forEach(([a, b], i) => x[i ? "lineTo" : "moveTo"](a * w, b * h)); x.closePath(); if (f) { x.fillStyle = f; x.fill() } if (s) { st(s); x.stroke() } }
+            }
+        }
+        const rg = (n, f) => { for (let i = 0; i < n; i++)f(i) };
+        const poly = (n, r, a0) => Array.from({ length: n }, (_, i) => { const a = a0 + i * Math.PI * 2 / n; return [.5 + Math.cos(a) * r, .5 + Math.sin(a) * r] });
+        const IC = {
+            House: (k, c, d, l) => { k.r(0, 0, 1, .5, l); k.r(0, .5, 1, .5, c); k.l(0, .5, 1, .5, d, .06); k.r(0, 0, 1, 1, 0, d); k.r(.42, .82, .16, .18, "#593b2b") },
+            ModernHouse: (k, c, d, l) => { k.r(0, 0, 1, 1, c, d); k.r(.1, .1, .35, .35, l, d); k.r(.55, .5, .3, .35, d) },
+            ModernVilla: (k, c, d, l) => { k.r(0, .25, .65, .75, c, "#666"); k.r(.45, 0, .55, .65, l, "#666"); k.e(.8, .82, .09, .1, "#b0245e") },
+            Box: (k, c, d) => { k.r(0, 0, 1, 1, c, d); k.l(0, 0, 1, 1, d, .03); k.l(1, 0, 0, 1, d, .03) },
+            Tree: (k, c, d, l) => { k.e(.5, .5, .5, .5, c, d); k.e(.4, .4, .28, .28, l); k.e(.6, .62, .2, .2, d); k.e(.5, .5, .07, .07, "#5a3a20") },
+            Bush: (k, c, d, l) => { k.e(.5, .5, .48, .48, c, d); k.e(.36, .4, .2, .2, l); k.e(.64, .62, .2, .2, d) },
+            CastleWall: (k, c, d, l) => { k.r(0, .2, 1, .6, c, d); rg(8, i => k.r(i / 8 + .02, 0, .07, .2, l, d)); rg(8, i => k.r(i / 8 + .02, .8, .07, .2, l, d)) },
+            CastleCorner: (k, c, d, l) => { k.r(0, 0, 1, 1, c, d); k.r(.2, .2, .6, .6, l, d); k.r(.4, .4, .2, .2, d) },
+            CastleRoundTower: (k, c, d, l) => { k.e(.5, .5, .5, .5, c, d); k.e(.5, .5, .32, .32, l, d); k.e(.5, .5, .1, .1, d) },
+            CastleKeep: (k, c, d, l) => { k.r(0, 0, 1, 1, c, d); k.r(.15, .15, .7, .7, l, d); k.r(.32, .32, .36, .36, c, d);[[0, 0], [.8, 0], [0, .8], [.8, .8]].forEach(([a, b]) => k.r(a, b, .2, .2, d)) },
+            CastlePortcullis: (k) => { k.r(0, .2, 1, .6, "#333"); rg(7, i => k.l(i / 6, .2, i / 6, .8, "#aaa", .05)); rg(3, i => k.l(0, .35 + i * .15, 1, .35 + i * .15, "#aaa", .05)) },
+            CastleBanner: (k, c, d) => { k.l(.25, 0, .25, 1, "#ccc", .08); k.p([[.25, .1], [.9, .1], [.9, .65], [.6, .5], [.25, .65]], c, d) },
+            WoodenCrate: (k, c, d, l) => { k.r(.05, .05, .9, .9, c, d); k.r(.2, .2, .6, .6, l, d); k.l(.2, .2, .8, .8, d, .04); k.l(.8, .2, .2, .8, d, .04) },
+            WoodenBarrel: (k, c, d, l) => { k.e(.5, .5, .5, .5, c, d); k.e(.5, .5, .34, .34, l, d); k.e(.5, .5, .1, .1, d) },
+            WoodenBench: (k, c, d, l) => { k.r(0, .2, 1, .6, c, d); k.l(.1, .5, .9, .5, d, .03); k.r(.1, .1, .1, .8, d); k.r(.8, .1, .1, .8, d) },
+            StoneWell: (k) => { k.e(.5, .5, .5, .5, "#9a9a9a", "#666"); k.e(.5, .5, .32, .32, "#2a5f8a", "#555") },
+            MarketStall: (k, c) => { rg(6, i => k.r(i / 6, 0, 1 / 6, 1, i % 2 ? "#f4f1ea" : c)); k.r(0, 0, 1, 1, 0, shade(c, -.4)) },
+            Awning: (k, c) => { rg(6, i => k.r(i / 6, 0, 1 / 6, 1, i % 2 ? "#f4f1ea" : c)); k.r(0, 0, 1, 1, 0, shade(c, -.4)) },
+            HangingSign: (k, c, d, l) => { k.r(0, .3, 1, .4, c, d); k.r(.08, .42, .84, .16, l); k.l(.15, 0, .15, .3, "#333", .05); k.l(.85, 0, .85, .3, "#333", .05) },
+            StreetLampModern: (k, c, d) => { k.e(.5, .5, .5, .5, c, d); k.e(.5, .5, .22, .22, "#ffe9a0") },
+            ModernCar: (k, c, d, l) => { k.r(0, .1, 1, .8, c, "#111"); k.r(.58, .2, .2, .6, "#9cd"); k.r(.18, .2, .16, .6, "#9cd"); k.r(.36, .12, .2, .76, l);[[.1, 0], [.7, 0], [.1, .88], [.7, .88]].forEach(([a, b]) => k.r(a, b, .2, .12, "#111")) },
+            EVCharger: (k, c, d, l) => { k.r(.2, .05, .6, .9, c, d); k.r(.3, .15, .4, .3, l); k.e(.5, .7, .12, .12, "#3c6") },
+            Bicycle: (k, c) => { k.e(.2, .5, .2, .3, 0, "#222"); k.e(.8, .5, .2, .3, 0, "#222"); k.l(.2, .5, .8, .5, c, .08); k.l(.78, .2, .78, .8, "#222", .06) },
+            TrashBinSet: (k, c, d, l) => { rg(3, i => { k.e(.17 + i * .33, .5, .15, .4, c, d); k.e(.17 + i * .33, .5, .08, .2, l) }) },
+            MailboxModern: (k, c, d) => { k.r(.15, .15, .7, .7, c, d); k.r(.3, .4, .4, .12, "#222") },
+            HouseNumberSign: (k, c, d) => { k.r(0, .1, 1, .8, c, d); k.l(.2, .5, .8, .5, "#333", .2) },
+            SecurityCamera: (k, c, d) => { k.e(.38, .5, .3, .35, c, d); k.p([[.58, .35], [1, .15], [1, .85], [.58, .65]], "#222") },
+            PathBollard: (k, c, d, l) => { k.e(.5, .5, .5, .5, c, d); k.e(.5, .5, .22, .22, l) },
+            PlanterModern: (k, c, d, l) => { k.r(0, 0, 1, 1, "#9a9a9a", "#666"); k.e(.5, .5, .36, .36, c); k.e(.45, .45, .15, .15, l) },
+            PoolModern: (k, c, d, l) => { k.r(0, 0, 1, 1, "#ddd", "#999"); k.r(.06, .12, .88, .76, c, "#fff"); rg(3, i => k.l(.2, .3 + i * .2, .45, .3 + i * .2, l, .04)) },
+            SunLounger: (k, c, d) => { k.r(0, .1, 1, .8, c, d); k.r(.68, .1, .32, .8, d); k.r(.05, .2, .5, .6, "#fff") },
+            ParasolModern: (k, c, d) => { k.e(.5, .5, .5, .5, c, d); rg(8, i => { const a = i * Math.PI / 4; k.l(.5, .5, .5 + Math.cos(a) * .5, .5 + Math.sin(a) * .5, d, .03) }) },
+            PergolaModern: (k, c, d) => { k.r(0, 0, 1, 1, 0, d); rg(8, i => k.l(i / 7, 0, i / 7, 1, c, .06)) },
+            BBQGrill: (k) => { k.r(.08, .15, .84, .7, "#333", "#111"); rg(5, i => k.l(.2 + i * .15, .25, .2 + i * .15, .75, "#999", .03)); k.e(.82, .5, .07, .1, "#e53") },
+            FirePitModern: (k) => { k.e(.5, .5, .5, .5, "#555", "#333"); k.e(.5, .5, .32, .32, "#e60"); k.e(.5, .5, .16, .16, "#fd0") },
+            ACUnit: (k, c, d, l) => { k.r(0, 0, 1, 1, c, d); k.e(.5, .5, .32, .4, l, d); k.e(.5, .5, .08, .1, d) },
+            SolarPanel: (k) => { k.r(0, 0, 1, 1, "#246", "#aaa"); rg(3, i => k.l(.25 * (i + 1), 0, .25 * (i + 1), 1, "#8ac", .02)); k.l(0, .5, 1, .5, "#8ac", .02) },
+            FenceModernPanel: (k, c, d) => { k.r(0, .2, 1, .6, c, d); rg(5, i => k.r(i / 4 - .02, 0, .04, 1, d)) },
+            ApartmentShell: (k, c, d, l) => { k.r(0, 0, 1, 1, l, "#444"); rg(3, i => k.l((i + 1) / 4, 0, (i + 1) / 4, 1, "#444", .03)); rg(2, i => k.l(0, (i + 1) / 3, 1, (i + 1) / 3, "#444", .03)) },
+            BedModern: (k, c, d) => { k.r(0, 0, 1, 1, "#eee", d); k.r(.08, .05, .38, .22, "#fff", d); k.r(.54, .05, .38, .22, "#fff", d); k.r(0, .4, 1, .6, c, d) },
+            WardrobeModern: (k, c, d) => { k.r(0, 0, 1, 1, c, d); k.l(.5, 0, .5, 1, d, .04); k.r(.42, .35, .04, .3, "#ddd"); k.r(.54, .35, .04, .3, "#ddd") },
+            FloorLampModern: (k, c, d) => { k.e(.5, .5, .5, .5, "#fff3b0", d); k.e(.5, .5, .16, .16, c) },
+            RugModern: (k, c, d, l) => { k.r(0, 0, 1, 1, c, d); k.r(.1, .12, .8, .76, 0, l); k.r(.22, .28, .56, .44, 0, d) },
+            HousePlantIndoor: (k, c) => { k.e(.5, .5, .5, .5, "#a65", "#643"); rg(6, i => { const a = i * Math.PI / 3; k.e(.5 + Math.cos(a) * .2, .5 + Math.sin(a) * .2, .2, .2, c) }) },
+            TVModern: (k) => { k.r(0, .25, 1, .5, "#222"); k.r(.04, .32, .92, .36, "#3a6a9a") },
+            SofaModern: (k, c, d, l) => { k.r(0, 0, 1, 1, c, d); k.r(0, 0, 1, .3, d); k.r(.08, .36, .4, .56, l); k.r(.52, .36, .4, .56, l) },
+            BookshelfModern: (k, c, d) => { k.r(0, 0, 1, 1, c, d); const cs = ["#c44", "#4a7", "#47c", "#ca4", "#a5c"]; rg(10, i => k.r(.04 + i * .09, .15, .07, .7, cs[i % 5])) },
+            PendantLamp: (k, c) => { k.e(.5, .5, .5, .5, c, "#a80"); k.e(.5, .5, .2, .2, "#fff") },
+            KitchenCounter: (k, c, d) => { k.r(0, 0, 1, 1, c, d); k.r(.6, .18, .25, .64, "#9bd", "#678"); k.e(.2, .3, .07, .2, "#444"); k.e(.2, .7, .07, .2, "#444"); k.e(.38, .5, .07, .2, "#444") },
+            FridgeModern: (k, c, d) => { k.r(0, 0, 1, 1, c, d); k.l(0, .35, 1, .35, d, .04); k.r(.1, .1, .08, .15, "#888") },
+            WashingMachine: (k, c, d) => { k.r(0, 0, 1, 1, c, d); k.e(.5, .55, .3, .3, "#9bd", "#555"); k.r(.1, .08, .8, .1, "#bbb") },
+            DiningTableModern: (k, c, d) => { k.r(.12, .12, .76, .76, c, d);[[.3, 0], [.55, 0], [.3, .86], [.55, .86]].forEach(([a, b]) => k.r(a, b, .15, .14, d)) },
+            ChairModern: (k, c, d) => { k.r(.1, .1, .8, .8, c, d); k.r(.1, .05, .8, .25, d) },
+            ShowerCabin: (k, c, d) => { k.r(0, 0, 1, 1, c, d); k.e(.5, .5, .1, .1, "#555"); k.l(0, 0, 1, 1, "#fff", .03) },
+            ToiletModern: (k, c) => { k.r(.2, 0, .6, .32, c, "#999"); k.e(.5, .62, .34, .36, c, "#999"); k.e(.5, .62, .2, .22, "#ddd") },
+            DeskComputer: (k, c, d) => { k.r(0, 0, 1, 1, c, d); k.r(.35, .1, .3, .2, "#222"); k.r(.3, .42, .4, .1, "#ccc"); k.e(.5, .82, .12, .14, d) },
+            PavedStreet: (k, c, d) => { k.r(0, 0, 1, 1, c); const v = k.h >= k.w; rg(8, i => v ? k.l(.5, i / 8 + .01, .5, i / 8 + .07, "#fd0", .04) : k.l(i / 8 + .01, .5, i / 8 + .07, .5, "#fd0", .04)) },
+            Crosswalk: (k, c) => { k.r(0, 0, 1, 1, "#555"); rg(5, i => k.r(.1, i / 5 + .03, .8, .1, "#eee")) },
+            DirtPath: (k, c, d) => { k.r(0, 0, 1, 1, c);[[.2, .2], [.6, .3], [.4, .6], [.8, .75], [.15, .8]].forEach(([a, b]) => k.e(a, b, .05, .05, d)) },
+            GrassPatch: (k, c, d, l) => { k.r(0, 0, 1, 1, c); rg(9, i => { const a = .1 + (i % 3) * .35, b = .2 + Math.floor(i / 3) * .3; k.l(a, b + .12, a + .04, b - .06, l, .035); k.l(a + .06, b + .12, a + .02, b - .04, d, .035) }) },
+            TrafficLight: (k) => { k.r(.28, .05, .44, .9, "#222", "#000"); k.e(.5, .2, .12, .12, "#e33"); k.e(.5, .5, .12, .12, "#fc3"); k.e(.5, .8, .12, .12, "#3c4") },
+            StreetSign: (k, c) => { k.p(poly(8, .5, Math.PI / 8), "#d22", "#fff"); k.r(.25, .43, .5, .14, "#fff") },
+            Manhole: (k, c, d) => { k.e(.5, .5, .5, .5, c, "#111"); k.e(.5, .5, .32, .32, 0, "#666"); k.l(.2, .5, .8, .5, "#666", .04); k.l(.5, .2, .5, .8, "#666", .04) },
+            ParkBench: (k, c, d) => { k.r(0, .2, 1, .6, c, d); k.l(.1, .5, .9, .5, d, .03); k.r(.1, .1, .1, .8, d); k.r(.8, .1, .1, .8, d) },
+            PicnicTable: (k, c, d) => { k.r(.08, .18, .84, .64, c, d); k.r(.08, 0, .84, .13, d); k.r(.08, .87, .84, .13, d) },
+            ParkFountain: (k, c) => { k.e(.5, .5, .5, .5, c, "#fff"); k.e(.5, .5, .3, .3, "#cfe8f5"); k.e(.5, .5, .1, .1, "#fff") },
+            PlaygroundSlide: (k, c, d) => { k.r(.3, 0, .4, .85, c, d); k.r(.1, .8, .8, .2, "#555"); k.l(.3, .1, .7, .1, "#fff", .03); k.l(.3, .35, .7, .35, "#fff", .03) },
+            ParkSwing: (k, c) => { k.l(0, .1, 1, .1, "#555", .08); k.l(.25, .1, .25, .5, "#888", .03); k.l(.75, .1, .75, .5, "#888", .03); k.r(.12, .5, .26, .25, c, "#555"); k.r(.62, .5, .26, .25, c, "#555") },
+            Gazebo: (k, c, d, l) => { k.p(poly(6, .5, 0), c, d); rg(6, i => { const a = i * Math.PI / 3; k.l(.5, .5, .5 + Math.cos(a) * .5, .5 + Math.sin(a) * .5, d, .03) }); k.e(.5, .5, .08, .08, l) },
+            FlowerBed: (k, c) => { k.r(0, 0, 1, 1, "#6a4a2a", "#432"); const cs = [c, "#f9c", "#fd5", "#fff"]; rg(12, i => k.e(.12 + (i % 4) * .25, .2 + Math.floor(i / 4) * .3, .07, .1, cs[i % 4])) },
+            ParkLamp: (k, c, d) => { k.e(.5, .5, .5, .5, c, d); k.e(.5, .5, .22, .22, "#fff6c0") },
+            ParkTrashCan: (k, c, d) => { k.e(.5, .5, .5, .5, c, d); k.e(.5, .5, .32, .32, "#222") },
+            Statue: (k, c, d) => { k.r(.08, .08, .84, .84, "#ccc", d); k.e(.5, .5, .28, .28, c, d); k.e(.5, .5, .1, .1, d) },
+            ParkPath: (k, c, d) => { k.r(0, 0, 1, 1, c); k.l(.04, 0, .04, 1, d, .03); k.l(.96, 0, .96, 1, d, .03);[[.3, .2], [.6, .45], [.4, .7], [.7, .9]].forEach(([a, b]) => k.e(a, b, .04, .025, d)) }
+        };
+        function drawIcon(x, type, w, h, col) { const k = mkK(x, w, h), c = shade(col, 0), d = shade(col, -.35), l = shade(col, .35), f = IC[type]; if (f) f(k, c, d, l); else k.r(0, 0, 1, 1, c, d) }
+        function iconEl(n) { const c = document.createElement("canvas"); c.width = c.height = 52; c.className = "ic"; const x = c.getContext("2d"); x.fillStyle = "#8883"; x.fillRect(0, 0, 52, 52); x.translate(4, 4); drawIcon(x, n, 44, 44, colorOf(mk(n, 0, 0))); return c }
+
+        /* ---------- UI biblioteca ---------- */
+        const mk = (type, x, y) => { const o = { id: 0, type, x, y, rot: 0, p: {}, extra: "" }; D[type].props.forEach(p => o.p[p.k] = p.def); return o };
+        function setTool(t) { S.tool = t; cv.style.cursor = t ? "copy" : "default"; buildLib(); $("tinfo").textContent = t ? `Colocando: ${t}. Clic izq. = colocar · arrastrar = dibujar área · clic der. = mover/escalar · Esc = salir` : ""; if (t) { S.sel = null; buildProps() } draw() }
+        function buildLib() {
+            const q = $("q").value.toLowerCase(); $("cats").innerHTML = "";
+            CAT.forEach(([cn, , arr]) => {
+                const names = arr.map(s => s.split(",")[0]).filter(n => n.toLowerCase().includes(q)); if (!names.length) return;
+                const dt = document.createElement("details"); dt.open = !!q || cn == "Estructuras" || (S.tool && D[S.tool].cat == cn); dt.innerHTML = `<summary>${cn}</summary>`;
+                names.forEach(n => { const b = document.createElement("button"); b.className = "it" + (S.tool === n ? " act" : ""); b.appendChild(iconEl(n)); b.appendChild(document.createTextNode(n)); b.onclick = () => setTool(S.tool === n ? null : n); dt.appendChild(b) });
+                $("cats").appendChild(dt)
+            })
+        }
+        $("q").oninput = buildLib;
+        $("tool0").onclick = () => setTool(null);
+
+        /* ---------- propiedades ---------- */
+        function buildProps() {
+            const o = O(), el = $("props"); if (!o) { el.innerHTML = '<div class="hint">Selecciona un objeto en el mapa.<br><br>Clic izq.: colocar (con elemento activo) o seleccionar · Clic der.: mover / escalar / rotar con los tiradores, o desplazar la vista · Rueda: zoom · Supr: borrar · Ctrl+D: duplicar · Flechas: mover · R: rotar 90°</div>'; return }
+            const d = D[o.type]; let h = `<b>${o.type}</b><span style="color:var(--mu)"> · ${d.cat}</span><h4>Transformación</h4>
+<div class="row"><label>X</label><input type="number" step="0.5" id="px" value="${rnd(o.x)}"></div>
+<div class="row"><label>Y</label><input type="number" step="0.5" id="py" value="${rnd(o.y)}"></div>
+<div class="row"><label>Rotación °</label><input type="number" step="15" id="pr" value="${o.rot}"></div><h4>Propiedades</h4>`;
+            d.props.forEach(p => {
+                const v = o.p[p.k]; let f;
+                if (p.t == "n") f = `<input type="number" step="0.1" data-k="${p.k}" value="${v}">`;
+                else if (p.t == "c") f = `<input type="color" data-k="${p.k}" value="${v}">`;
+                else if (p.t == "b") f = `<input type="checkbox" data-k="${p.k}" ${v ? "checked" : ""}>`;
+                else f = `<input type="text" data-k="${p.k}" value="${String(v).replace(/"/g, "&quot;")}">`;
+                h += `<div class="row"><label>${p.k}</label>${f}</div>`
+            });
+            h += `<h4>Extras (JS en opciones)</h4><textarea id="pe" rows="3" style="width:100%" placeholder='interactionLabel: "Abrir", action: log("X")'>${o.extra.replace(/</g, "&lt;")}</textarea>
+<div class="row"><button id="dup">Duplicar</button><button id="del">Eliminar</button></div>`;
+            el.innerHTML = h;
+            const num = (id, fn) => $(id).oninput = e => { fn(+e.target.value || 0); changed(false) };
+            num("px", v => o.x = v); num("py", v => o.y = v); num("pr", v => o.rot = v);
+            el.querySelectorAll("[data-k]").forEach(i => i.oninput = () => { const p = d.props.find(p => p.k == i.dataset.k); o.p[p.k] = p.t == "n" ? +i.value || 0 : p.t == "b" ? i.checked : i.value; changed(false) });
+            $("pe").oninput = e => { o.extra = e.target.value; save() };
+            $("dup").onclick = dupSel; $("del").onclick = delSel
+        }
+        function dupSel() { const o = O(); if (!o) return; const n = JSON.parse(JSON.stringify(o)); n.id = uid++; n.x += 1; n.y += 1; M().objs.push(n); S.sel = n.id; changed(true) }
+        function delSel() { const m = M(); m.objs = m.objs.filter(o => o.id !== S.sel); S.sel = null; changed(true) }
+
+        /* ---------- cabecera / mapas ---------- */
+        function buildTop() {
+            const m = M(); $("tabs").innerHTML = "";
+            S.maps.forEach((x, i) => { const b = document.createElement("button"); b.textContent = x.id; if (i == S.cur) b.className = "on"; b.onclick = () => { S.cur = i; S.sel = null; changed(true); fit() }; $("tabs").appendChild(b) });
+            $("grp").value = S.group; $("mid").value = m.id; $("msz").value = m.size; $("mbg").value = m.bg; $("sx").value = m.sx; $("sy").value = m.sy; $("anc").value = S.anchor; $("snap").value = S.snap
+        }
+        $("grp").onchange = e => { S.group = cleanName(e.target.value); renumber(); changed(true) };
+        $("msz").oninput = e => { M().size = Math.max(10, +e.target.value || 150); changed(false) };
+        $("mbg").oninput = e => { M().bg = e.target.value; changed(false) };
+        $("sx").oninput = e => { M().sx = +e.target.value; changed(false) }; $("sy").oninput = e => { M().sy = +e.target.value; changed(false) };
+        $("anc").onchange = e => { S.anchor = e.target.value; changed(false) }; $("snap").onchange = e => { S.snap = +e.target.value; save() };
+        $("addMap").onclick = () => { const n = S.maps.length + 1; S.maps.push(newMap(S.group ? S.group + "_m" + n : "Mapa" + n)); renumber(); S.cur = S.maps.length - 1; S.sel = null; changed(true); fit() };
+        $("delMap").onclick = () => { if (S.maps.length > 1 && confirm("¿Quitar este mapa?")) { S.maps.splice(S.cur, 1); S.cur = 0; S.sel = null; renumber(); changed(true); fit() } };
+
+        /* ---------- canvas ---------- */
+        const cv = $("cv"), ctx = cv.getContext("2d"); let V = { x: 20, y: 20, z: 10 }, dpr = 1, HV = null, drag = null;
+        const toW = (px, py) => ({ x: (px - V.x) / V.z, y: (py - V.y) / V.z });
+        function resize() { dpr = devicePixelRatio || 1; cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr; draw() }
+        function fit() { const s = M().size; V.z = Math.max(2, Math.min(cv.clientWidth, cv.clientHeight) / (s + 4)); V.x = (cv.clientWidth - s * V.z) / 2; V.y = (cv.clientHeight - s * V.z) / 2; draw() }
+        new ResizeObserver(resize).observe($("cvw"));
+        cv.oncontextmenu = e => e.preventDefault();
+
+        const canSize = o => ["width", "depth", "length", "size", "radius"].some(k => k in o.p);
+        function setSize(o, w, d) { const p = o.p; if ("width" in p) p.width = rnd(w); else if ("length" in p) p.length = rnd(w); else if ("size" in p) p.size = rnd(Math.max(w, d)); else if ("radius" in p) p.radius = rnd(Math.max(w, d) / 2); if ("depth" in p) p.depth = rnd(d) }
+        function handles(o) {
+            const f = fp(o);
+            const corner = S.anchor === "corner";
+
+            const px = o.x + (corner ? f.w / 2 : 0);
+            const py = o.y + (corner ? f.d / 2 : 0);
+
+            const r = o.rot * Math.PI / 180;
+            const c = Math.cos(r), s = Math.sin(r);
+
+            const P = (lx, ly) => ({
+                x: px + lx * c - ly * s,
+                y: py + lx * s + ly * c
+            });
+
+            const hs = [];
+
+            if (canSize(o)) {
+                for (const sx of [-1, 0, 1]) {
+                    for (const sy of [-1, 0, 1]) {
+                        if (!sx && !sy) continue;
+                        hs.push({
+                            k: "s", sx, sy,
+                            ...P(sx * f.w / 2, sy * f.d / 2)
+                        });
+                    }
+                }
+            }
+
+            hs.push({
+                k: "r",
+                ...P(0, -f.d / 2 - 28 / V.z)
+            });
+
+            return hs;
+        }
+
+        function drawObj(o, al) {
+            const f = fp(o);
+            const corner = S.anchor === "corner";
+
+            // El pivote de rotación siempre será el centro del objeto.
+            // En modo corner, se conserva la posición original de su esquina.
+            const px = o.x + (corner ? f.w / 2 : 0);
+            const py = o.y + (corner ? f.d / 2 : 0);
+
+            const ax = corner ? -f.w / 2 : 0;
+            const ay = corner ? -f.d / 2 : 0;
+            const sel = o.id === S.sel;
+
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.rotate(o.rot * Math.PI / 180);
+
+            ctx.globalAlpha = al;
+
+            ctx.save();
+            ctx.translate(-f.w / 2, -f.d / 2);
+            drawIcon(ctx, o.type, f.w, f.d, colorOf(o));
+            ctx.restore();
+
+            ctx.globalAlpha = 1;
+
+            ctx.strokeStyle = sel ? "#fff" : "#0008";
+            ctx.lineWidth = (sel ? 2.5 : 1) / V.z;
+            ctx.strokeRect(-f.w / 2, -f.d / 2, f.w, f.d);
+
+            if (sel) {
+                ctx.strokeStyle = "#000a";
+                ctx.lineWidth = 1 / V.z;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(0, f.d / 2);
+                ctx.stroke();
+            }
+
+            // Indicador de anclaje: esquina en corner, centro en center.
+            ctx.fillStyle = "#fff";
+            ctx.fillRect(ax - .12, ay - .12, .24, .24);
+
+            if (V.z > 6) {
+                ctx.fillStyle = "#000";
+                ctx.strokeStyle = "#fff9";
+                ctx.lineWidth = 2.5 / V.z;
+                ctx.font = `${11 / V.z}px sans-serif`;
+                ctx.strokeText(o.type, -f.w / 2 + .1, -f.d / 2 + 12 / V.z);
+                ctx.fillText(o.type, -f.w / 2 + .1, -f.d / 2 + 12 / V.z);
+            }
+
+            if (sel) {
+                ctx.strokeStyle = "#fff";
+                ctx.lineWidth = 1.5 / V.z;
+                ctx.beginPath();
+                ctx.moveTo(0, -f.d / 2);
+                ctx.lineTo(0, -f.d / 2 - 28 / V.z);
+                ctx.stroke();
+            }
+
+            ctx.restore();
+        }
+        function draw() {
+            const m = M(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+            ctx.setTransform(dpr * V.z, 0, 0, dpr * V.z, dpr * V.x, dpr * V.y); const lw = 1 / V.z;
+            ctx.fillStyle = m.bg; ctx.fillRect(0, 0, m.size, m.size);
+            for (let i = 0; i <= m.size; i++) { if (i % 10 && V.z < 8) continue; ctx.strokeStyle = i % 10 ? "#ffffff18" : "#ffffff40"; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, m.size); ctx.moveTo(0, i); ctx.lineTo(m.size, i); ctx.stroke() }
+            m.objs.forEach(o => drawObj(o, .95));
+            if (S.tool && HV && !drag) drawObj(mk(S.tool, HV.x, HV.y), .45);
+            const so = O(); if (so) handles(so).forEach(h => { const z = 9 / V.z; ctx.fillStyle = "#fff"; ctx.strokeStyle = "#2a7ab5"; ctx.lineWidth = 2 * lw; ctx.beginPath(); if (h.k == "r") ctx.arc(h.x, h.y, z / 2, 0, 7); else ctx.rect(h.x - z / 2, h.y - z / 2, z, z); ctx.fill(); ctx.stroke() });
+            ctx.strokeStyle = "#f33"; ctx.lineWidth = 2 * lw; ctx.beginPath(); ctx.arc(m.sx, m.sy, .6, 0, 7); ctx.moveTo(m.sx - 1, m.sy); ctx.lineTo(m.sx + 1, m.sy); ctx.moveTo(m.sx, m.sy - 1); ctx.lineTo(m.sx, m.sy + 1); ctx.stroke();
+            ctx.strokeStyle = "#000"; ctx.lineWidth = 2 * lw; ctx.strokeRect(0, 0, m.size, m.size)
+        }
+        function hit(wx, wy) {
+            const l = M().objs; for (let i = l.length - 1; i >= 0; i--) {
+                const o = l[i], f = fp(o), [ox, oy] = off(f), a = -o.rot * Math.PI / 180, dx = wx - o.x, dy = wy - o.y,
+                    lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a); if (lx >= ox && lx <= ox + f.w && ly >= oy && ly <= oy + f.d) return o
+            } return null
+        }
+
+        /* "Clic der. = colocar · arrastrar = dibujar área · clic izq. = seleccionar/mover/escalar/rotar · Esc = salir" */
+
+        cv.onpointerdown = e => {
+            cv.setPointerCapture(e.pointerId);
+
+            const r = cv.getBoundingClientRect();
+            const px = e.clientX - r.left;
+            const py = e.clientY - r.top;
+            const w = toW(px, py);
+
+            const pan = () => ({
+                t: "p",
+                px, py,
+                vx: V.x,
+                vy: V.y
+            });
+
+            // Clic central: desplazar la vista
+            if (e.button === 1) {
+                drag = pan();
+                return;
+            }
+
+            // Clic derecho: agregar objeto si hay herramienta activa
+            if (e.button === 2) {
+                if (!S.tool) return;
+
+                const o = mk(S.tool, sn(w.x), sn(w.y));
+                o.id = uid++;
+
+                M().objs.push(o);
+                S.sel = o.id;
+
+                drag = {
+                    t: "n",
+                    o,
+                    x0: o.x,
+                    y0: o.y
+                };
+
+                buildProps();
+                draw();
+                return;
+            }
+
+            // Clic izquierdo: seleccionar y transformar
+            if (e.button === 0) {
+                const so = O();
+
+                if (so) {
+                    const h = handles(so).find(h =>
+                        Math.hypot(
+                            h.x * V.z + V.x - px,
+                            h.y * V.z + V.y - py
+                        ) < 9
+                    );
+
+                    if (h) {
+                        drag = { t: "h", o: so, h };
+                        return;
+                    }
+                }
+
+                const o = hit(w.x, w.y);
+
+                if (o) {
+                    S.sel = o.id;
+                    drag = {
+                        t: "o",
+                        o,
+                        dx: o.x - w.x,
+                        dy: o.y - w.y
+                    };
+                } else {
+                    S.sel = null;
+                    drag = pan();
+                }
+
+                buildProps();
+                draw();
+            }
+        };
+
+        cv.onpointermove = e => {
+            const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, w = toW(px, py); HV = S.tool ? { x: sn(w.x), y: sn(w.y) } : null;
+            if (!drag) { draw(); return }
+            if (drag.t == "o") { drag.o.x = sn(w.x + drag.dx); drag.o.y = sn(w.y + drag.dy); if ($("px")) { $("px").value = rnd(drag.o.x); $("py").value = rnd(drag.o.y) } }
+            else if (drag.t == "p") { V.x = drag.vx + px - drag.px; V.y = drag.vy + py - drag.py }
+            else if (drag.t == "n") {
+                const o = drag.o, p = o.p, x1 = sn(w.x), y1 = sn(w.y), dx = Math.abs(x1 - drag.x0), dy = Math.abs(y1 - drag.y0);
+                if (dx >= .5 || dy >= .5) {
+                    if ("width" in p && "depth" in p) { setSize(o, Math.max(dx, .5), Math.max(dy, .5)); if (S.anchor == "center") { o.x = (drag.x0 + x1) / 2; o.y = (drag.y0 + y1) / 2 } else { o.x = Math.min(drag.x0, x1); o.y = Math.min(drag.y0, y1) } }
+                    else if ("length" in p) { p.length = rnd(Math.max(dx, dy, .5)); o.rot = dy > dx ? 90 : 0 }
+                }
+            }
+            else if (drag.t == "h") {
+                const o = drag.o, h = drag.h, a = -o.rot * Math.PI / 180, dx = w.x - o.x, dy = w.y - o.y;
+                if (h.k == "r") { let d = Math.atan2(dx, -dy) * 180 / Math.PI; if (!e.shiftKey) d = Math.round(d / 15) * 15; o.rot = ((Math.round(d) % 360) + 360) % 360 }
+                else {
+                    const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a), f = fp(o), [ox, oy] = off(f); let L = ox, R = ox + f.w, T = oy, Bt = oy + f.d;
+                    if (h.sx == 1) R = Math.max(sn(lx), L + .5); if (h.sx == -1) L = Math.min(sn(lx), R - .5); if (h.sy == 1) Bt = Math.max(sn(ly), T + .5); if (h.sy == -1) T = Math.min(sn(ly), Bt - .5);
+                    setSize(o, R - L, Bt - T); const f2 = fp(o); if (h.sx == -1) L = R - f2.w; if (h.sy == -1) T = Bt - f2.d;
+                    const lo = S.anchor == "center" ? L + f2.w / 2 : L, to = S.anchor == "center" ? T + f2.d / 2 : T, rr = o.rot * Math.PI / 180;
+                    o.x = rnd(o.x + lo * Math.cos(rr) - to * Math.sin(rr)); o.y = rnd(o.y + lo * Math.sin(rr) + to * Math.cos(rr))
+                }
+                buildProps()
+            }
+            draw()
+        };
+        cv.onpointerup = () => { if (drag) { save(); if (drag.t == "n" || drag.t == "h") buildProps() } drag = null; draw() };
+        cv.onpointerleave = () => { HV = null; draw() };
+        cv.onwheel = e => { e.preventDefault(); const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, w = toW(px, py), k = e.deltaY < 0 ? 1.15 : 1 / 1.15; V.z = Math.max(1.5, Math.min(80, V.z * k)); V.x = px - w.x * V.z; V.y = py - w.y * V.z; draw() };
+        addEventListener("keydown", e => {
+            if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+            if (e.key == "Escape") { if (S.tool) setTool(null); return }
+            const o = O();
+            if (e.key == "Delete" || e.key == "Backspace") { delSel() } else if (e.key == "d" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); dupSel() }
+            else if (o && e.key == "r") { o.rot = (o.rot + 90) % 360; changed(true) }
+            else if (o && e.key.startsWith("Arrow")) { e.preventDefault(); const s = S.snap || .5; if (e.key == "ArrowLeft") o.x -= s; if (e.key == "ArrowRight") o.x += s; if (e.key == "ArrowUp") o.y -= s; if (e.key == "ArrowDown") o.y += s; changed(true) }
+        });
+        function changed(rebuild) { save(); if (rebuild) { buildTop(); buildProps() } draw() }
+
+        /* ---------- generador de código ---------- */
+        const rotStr = d => ({ 90: "-Math.PI / 2", 180: "Math.PI", 270: "Math.PI / 2" }[((d % 360) + 360) % 360] || `${-d} * Math.PI / 180`);
+        function getEnginePosition(o) {
+            const f = fp(o);
+            const [ox, oy] = off(f);
+
+            const angle = o.rot * Math.PI / 180;
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+
+            // Centro del objeto respecto a su punto de anclaje
+            const cx = ox + f.w / 2;
+            const cy = oy + f.d / 2;
+
+            // Centro geométrico después de la rotación
+            const rx = cx * cos - cy * sin;
+            const ry = cx * sin + cy * cos;
+
+            return {
+                x: rnd(o.x + cx - rx),
+                y: rnd(o.y + cy - ry)
+            };
+        }
+
+        function gen() {
+            const used = {}, maps = S.maps; let needLog = false;
+            const builds = maps.map(m => {
+                const lines = m.objs.map(o => {
+                    const d = D[o.type];
+                    (used[d.mod] ??= new Set).add(o.type);
+
+                    const pos = getEnginePosition(o);
+                    const opts = [];
+
+                    d.props.forEach(p => { const v = o.p[p.k]; if (v === undefined || v === p.def) return; opts.push(`${p.k}: ${p.t == "c" ? "0x" + v.slice(1) : p.t == "s" ? JSON.stringify(v) : v}`) });
+                    if (o.rot % 360) opts.push("rotation: " + rotStr(o.rot));
+                    const ex = o.extra.trim(); if (ex) { opts.push(ex); if (ex.includes("log(")) needLog = true }
+                    if (o.type == "Box")
+                        return `    map.place(new Box({ ${[`x: ${pos.x}`, `y: ${pos.y}`, ...opts].join(", ")} }));`;
+
+                    return `    map.place(new ${o.type}(${pos.x}, ${pos.y}${opts.length ? `, { ${opts.join(", ")} }` : ""}));`;
+
+                });
+                return `// ============================================================\n// MAPA: ${m.id}\n// ============================================================\nfunction build${m.id}(map) {\n${lines.join("\n") || "    // (vacío)"}\n}\n`
+            });
+            let s = `//@ts-check\n// --------------------------------------------------\n// Generado con el Editor de mapas.\n// Mapas: ${maps.map(m => m.id).join(", ")}\n// --------------------------------------------------\nimport { GameMap } from "../../WOpenWorldJs/Core/OppenWorld/OpenWordModules/Models.js";\n`;
+            Object.keys(used).sort().forEach(p => s += `import { ${[...used[p]].sort().join(", ")} } from "${p}";\n`);
+            s += `\n/** Tamaño por defecto de los mapas. */\nconst SIZE = ${maps[0].size};\n\n/** Punto de entrada común. */\nexport const SPAWN = { x: ${maps[0].sx}, y: ${maps[0].sy} };\n`;
+            if (needLog) s += `\nconst log = (name) => (obj, evt) => console.log(\`[\${name}]\`, evt.type, evt.state ?? "");\n`;
+            s += "\n" + builds.join("\n");
+            s += `// ============================================================\n// REGISTRO DE MAPAS\n// ============================================================\nexport const MAPS = [\n${maps.map(m => `    { id: "${m.id}", size: ${m.size}, bg: "${m.bg}", spawn: { x: ${m.sx}, y: ${m.sy} }, build: build${m.id} }`).join(",\n")}\n];\n\nexport const DEFAULT_MAP = MAPS[0].id;\n
+/**
+ * Crea un mapa concreto.
+ * @param {string} id
+ * @param {{ NPCsByMap?: Record<string, any[]> }} [opts]
+ * @returns {GameMap}
+ */
+export function createMap(id = DEFAULT_MAP, opts = {}) {
+    const def = MAPS.find(m => m.id === id);
+    if (!def) throw new Error(\`Mapa desconocido: \${id}\`);
+    const map = new GameMap(def.id, def.size ?? SIZE, def.size ?? SIZE, {
+        spawnX: def.spawn.x,
+        spawnY: def.spawn.y,
+        bgColor: def.bg,
+        NPCs: opts.NPCsByMap?.[def.id] ?? []
+    });
+    def.build(map);
+    return map;
+}
+
+/** Crea todos los mapas. */
+export function createMaps(opts = {}) {
+    return MAPS.map(m => createMap(m.id, opts));
+}
+
+/**
+ * Registra todos los mapas en el motor.
+ * @param {{ addMap: (map: any) => void }} engine
+ */
+export function registerMaps(engine, opts = {}) {
+    for (const map of createMaps(opts)) engine.addMap(map);
+}
+`; return s
+        }
+        const dlFile = (name, txt, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 500) };
+        $("exp").onclick = () => { $("out").textContent = gen(); $("dlg").style.display = "flex" };
+        $("cl").onclick = () => $("dlg").style.display = "none";
+        $("cp").onclick = async () => { try { await navigator.clipboard.writeText($("out").textContent); $("cp").textContent = "¡Copiado!" } catch (e) { const r = document.createRange(); r.selectNodeContents($("out")); getSelection().removeAllRanges(); getSelection().addRange(r) } setTimeout(() => $("cp").textContent = "Copiar", 1200) };
+        $("dl").onclick = () => dlFile("ExampleMaps.js", $("out").textContent, "text/javascript");
+        $("saveP").onclick = () => dlFile("mapas-proyecto.json", JSON.stringify(S), "application/json");
+        $("loadP").onclick = () => $("file").click();
+        $("file").onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (!j.maps?.length) throw 0; S = Object.assign(S, j, { sel: null, cur: 0, tool: null }); if (typeof S.group != "string") S.group = ""; uid = 1 + Math.max(0, ...S.maps.flatMap(m => m.objs.map(o => o.id))); changed(true); buildLib(); fit() } catch (x) { alert("Archivo de proyecto no válido") } e.target.value = "" };
+
+        buildLib(); buildTop(); buildProps(); resize(); fit();
+    </script>
+</body>
+
+</html>

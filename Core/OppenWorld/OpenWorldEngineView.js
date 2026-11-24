@@ -11,6 +11,7 @@ import { CharactersUtil } from "../Common/CharactersUtil.js";
 //new
 import { GameEngine3D } from "./OpenWorld3DModules/GameEngine3D.js";
 import { AssetPreloader } from "./OpenWorld3DModules/Characters/AssetPreloader.js";
+import { WorldTimeSystem } from "./OpenWorld3DModules/Modules/WorldTimeSystem.js";
 
 class OpenWorldEngineView extends HTMLElement {
     /**
@@ -45,7 +46,7 @@ class OpenWorldEngineView extends HTMLElement {
         this.Canvas = html`<canvas id="view"></canvas>`;
         /**@type {HTMLCanvasElement} */
         // @ts-ignore
-        this.MinimapCanvas = html`<canvas id="minimap"></canvas>`;
+        this.CanvasMinimap = html`<canvas id="minimap"></canvas>`;
         /**@type {HTMLCanvasElement} */
         // @ts-ignore
         this.BattleCanvas = html`<canvas id="battle-canvas"></canvas>`;
@@ -68,11 +69,19 @@ class OpenWorldEngineView extends HTMLElement {
         this.GameEngine = new GameEngine(this);
 
         // Dentro del constructor, DESPUÉS de this.GameEngine = new GameEngine(this):
-        //ALTURA DE PERSONAJES
+        // Crear canvas del minimapa (puede estar en el DOM o shadow DOM)
+        this.WorldTimeSystem = new WorldTimeSystem({
+            initialHour: 8,
+            day: 1,
+            gameHoursPerRealSecond: 1 / 60,
+            enabled: true
+        });
+        vnEngine.SetWorldTimeSystem(this.WorldTimeSystem);
         this.World3DEngine = new GameEngine3D(this, {
             canvas: this.Canvas,
-            playerWidth: 2,
-            playerHeight: 3,
+            //maneja la altura del personaje
+            playerWidth: 1,
+            playerHeight: 1.8,
             // Ajustar al formato real de CharacterModel.Sprites:
             getCharacterTexture: (character) =>
                 character.Sprites?.[character.state ?? "idle"]?.[character.direction ?? "down"]?.[character.animFrame ?? 0]
@@ -80,7 +89,42 @@ class OpenWorldEngineView extends HTMLElement {
                 ?? null
         });
 
+
+        // Inicializar minimapa
+        this.World3DEngine.initMinimap(this.CanvasMinimap, {
+            width: 200,
+            height: 200,
+            backgroundColor: 'rgba(0, 0, 0, 0.7)'
+        });
+
         saveSystem.openWorldEngine = this;
+        // Crear canvas overlay para mensajes flotantes
+        this.CanvasFloatingMessages = html`<canvas id="floating-messages"></canvas>`;
+
+        // Estilos para posicionarlo sobre el canvas 3D
+        WRender.SetStyle(this.CanvasFloatingMessages, {
+            position: "absolute",
+            top: "0",
+            left: "0",
+            width: "100%",
+            height: "100%",
+            pointerEvents: "none" // No intercepta clicks
+        });
+
+        // Agregar al DOM (dentro de #game)
+        const gameDiv = this.shadowRoot?.querySelector('#game');
+        if (gameDiv) {
+            gameDiv.appendChild(this.CanvasFloatingMessages);
+        }
+
+        // Inicializar gestor de mensajes flotantes
+        // @ts-ignore
+        this.World3DEngine.initFloatingMessages(this.CanvasFloatingMessages, {
+            defaultFontSize: 14,
+            verticalOffset: 2.5 // Altura sobre el personaje
+        });
+
+
         /**@type { GameStartScreen? } */
         this.screenView = null;
         this.LoadScreen = this.LoadScreen ?? new LoadScreen();
@@ -93,6 +137,7 @@ class OpenWorldEngineView extends HTMLElement {
         const layout = html`<div id="stage-wrap">
             <div id="game">
                 ${this.Canvas}
+                ${this.CanvasFloatingMessages}
                 <div id="hud"
                     style="position:absolute;left:8px;top:8px;color:#fff;font-family:monospace;background:rgba(0,0,0,0.35);padding:6px;border-radius:6px;font-size:13px">
                 </div>
@@ -105,36 +150,70 @@ class OpenWorldEngineView extends HTMLElement {
                     <div class="row">
                         <label>Minimap</label>
                     </div>
-                    ${this.MinimapCanvas}
+                    ${this.CanvasMinimap}
                 </div>
-                <div class="panel">
-                    <div class="row">
-                        <label>Estado</label>
-                    </div>
+                <div class="panel" id="statePanel">                   
                     <div id="stateBox" class="small stat">Cargando...</div>
                 </div>
             </div>
         </div>`;
         this.shadowRoot?.append(layout);
     }
-    //VERSION 2D
-    // StartEngine() {
-    //     this.GameEngine.active = true;
 
-    //     const resizeCanvas = () => {
-    //         /**@type {DOMRect} */
-    //         // @ts-ignore
-    //         const rect = this.Canvas.parentElement?.getBoundingClientRect();
-    //         this.Canvas.style.width = rect.width + 'px'; this.Canvas.style.height = rect.height + 'px';
-    //         this.Canvas.width = Math.floor(rect.width * DPR); this.Canvas.height = Math.floor(rect.height * DPR);
-    //         this.GameEngine.cam.screenW = this.Canvas.width / DPR; this.GameEngine.cam.screenH = this.Canvas.height / DPR;
-    //         // minimap
-    //         this.MinimapCanvas.width = this.MinimapCanvas.clientWidth * DPR; this.MinimapCanvas.height = this.MinimapCanvas.clientHeight * DPR;
-    //     };
-    //     window.addEventListener('resize', resizeCanvas);
-    //     resizeCanvas();
-    //     requestAnimationFrame(this.GameEngine.update.bind(this.GameEngine));
-    // }
+    /**
+     * Actualiza el panel de estado con información del mundo 3D:
+     * ciudad (mapa), hora, día, estación y posición del jugador.
+     * Se llama desde un loop de UI independiente (throttleado).
+     */
+    updateStatePanel() {
+        const stateBox = this.shadowRoot?.querySelector('#stateBox');
+        if (!stateBox || !this.World3DEngine) return;
+
+        const engine = this.World3DEngine;
+        const player = engine.SelectedCharacter;
+        const map = engine.currentMap;
+
+        // Leer hora desde WorldTimeSystem (fuente única de verdad)
+        const time = engine.TimeSystem?.getTime?.() ?? {
+            hour: 0, day: 1, weekDay: '?', season: '?'
+        };
+
+        // Formato AM/PM
+        const h = Math.floor(time.hour);
+        const hour12 = h % 12 || 12;
+        const period = h < 12 ? 'AM' : 'PM';
+        const min = Math.floor((time.hour - h) * 60).toString().padStart(2, '0');
+        const hourStr = `${hour12}:${min} ${period}`;
+
+        // Emoji por período del día
+        const periodIcon =
+            h >= 5 && h < 12 ? '🌅' :
+                h >= 12 && h < 18 ? '☀️' :
+                    h >= 18 && h < 21 ? '🌇' : '🌙';
+
+        // Emoji por estación
+        const seasonIcon =
+            time.season === 'Spring' ? '🌸' :
+                time.season === 'Summer' ? '🌞' :
+                    time.season === 'Autumn' ? '🍂' :
+                        time.season === 'Winter' ? '❄️' : '🌿';
+
+        const lines = [
+            `<div class="stat-line"><span class="stat-icon">📍</span><b>${map?.name ?? '---'}</b></div>`,
+            `<div class="stat-line"><span class="stat-icon">${periodIcon}</span>${hourStr}</div>`,
+            `<div class="stat-line"><span class="stat-icon">📅</span>Día ${time.day} · ${time.weekDay ?? '?'}</div>`,
+            `<div class="stat-line"><span class="stat-icon">${seasonIcon}</span>${time.season ?? '?'}</div>`
+        ];
+
+        if (player) {
+            lines.push(
+                `<div class="stat-line muted"><span class="stat-icon">🧍</span>${player.Name ?? 'Jugador'} <span class="muted">(${player.x.toFixed(1)}, ${player.y.toFixed(1)})</span></div>`
+            );
+        }
+
+        stateBox.innerHTML = lines.join('');
+    }
+
     // VERSION 3D
     async StartEngine() {
 
@@ -143,6 +222,26 @@ class OpenWorldEngineView extends HTMLElement {
         // llame resume() y reactive accidentalmente el renderer 2D.
         this.World3DEngine.setSize();
         this.World3DEngine.start();
+        // 🔁 Loop de UI independiente, throttleado a ~10 fps (cada 100 ms)
+        if (this._uiRafId) cancelAnimationFrame(this._uiRafId);
+
+        let lastUI = 0;
+        const uiLoop = (ts) => {
+            if (!this.isConnected) return;
+
+            if (ts - lastUI >= 100) {
+                try {
+                    this.updateStatePanel();
+                    this.SetTimeClass();
+                } catch (err) {
+                    console.warn('UI update error:', err);
+                }
+                lastUI = ts;
+            }
+
+            this._uiRafId = requestAnimationFrame(uiLoop);
+        };
+        this._uiRafId = requestAnimationFrame(uiLoop);
     }
     /** 
      * @param {CharacterModel[]} aditionalMembers
@@ -172,6 +271,8 @@ class OpenWorldEngineView extends HTMLElement {
     }
     close = () => {
         this.World3DEngine.stop();
+        if (this._uiRafId) cancelAnimationFrame(this._uiRafId);
+        this._uiRafId = null;
         //return
         ComponentsManager.modalFunction(this);
         setTimeout(() => {
@@ -185,6 +286,9 @@ class OpenWorldEngineView extends HTMLElement {
         ComponentsManager.modalFunction(this);
     }
     disconnectedCallback() {
+        if (this._uiRafId) cancelAnimationFrame(this._uiRafId);
+        this._uiRafId = null;
+
         this.World3DEngine?.dispose();
 
         // Detener el motor
@@ -241,8 +345,8 @@ class OpenWorldEngineView extends HTMLElement {
             progressEl.textContent = `Cargando modelos... ${pct}% (${name})`;
             console.log(`[${done}/${total}] ${name} listo`);
         });
-        
-         // 4. Ocultar loading screen
+
+        // 4. Ocultar loading screen
         ComponentsManager.modalFunction(loadView)
         loadView.remove()
         if (autoConnectMap) {
@@ -438,6 +542,35 @@ class OpenWorldEngineView extends HTMLElement {
             contrast(1.2)
             saturate(0.6)
             hue-rotate(20deg);
+        }
+        #stateBox {
+            display: grid;
+            gap: 4px;
+            line-height: 1.5;
+            grid-template-columns: repeat(2, 1fr);
+        }
+
+        .stat-line {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+        }
+
+        .stat-icon {
+            width: 18px;
+            text-align: center;
+            flex-shrink: 0;
+        }
+
+        .stat-line b {
+            color: #fff;
+            font-weight: 600;
+        }
+
+        .stat-line.muted {
+            opacity: 0.75;
+            font-size: 12px;
         }
                 
      `

@@ -305,6 +305,17 @@ export class CharacterVisualManager {
         entry.indicator.position.y = baseY;
     }
 
+    _getCharacterHeight(character, options = {}, config = {}) {
+        return (
+            character.height ??
+            character.Height ??
+            config.height ??
+            options.height ??
+            this.engine.options?.npcHeight ??
+            1.8
+        );
+    }
+
     /**
      * Libera la instancia de modelo 3D y devuelve el indicador al sprite.
      * @param {any} entry
@@ -443,7 +454,8 @@ export class CharacterVisualManager {
         const config = this._getModelConfig(character);
         if (!config?.url) return;
 
-        const height = config.height ?? options.height ?? this.engine.options?.npcHeight ?? 3;
+        //const height = config.height ?? options.height ?? this.engine.options?.npcHeight ?? 1.8;
+        const height = this._getCharacterHeight(character, options, config);
         const key = `${config.url}|${height}`;
 
         // Ya está cargado o falló previamente
@@ -530,12 +542,12 @@ export class CharacterVisualManager {
             if (!texture) return;
 
             const image = texture.image;
-            const imageWidth = image?.naturalWidth || image?.width || 3;
-            const imageHeight = image?.naturalHeight || image?.height || 2;
+            const imageWidth = image?.naturalWidth || image?.width || 1.8;
+            const imageHeight = image?.naturalHeight || image?.height || 1;
             const aspect = imageWidth / imageHeight;
 
-            const height = options.height ?? this.engine.options?.npcHeight ?? 3;
-            const width = options.width ?? height * aspect;
+            const height = this._getCharacterHeight(character, options);
+            const width = options.width ?? character.width ?? height * aspect;
 
             entry.mesh.geometry.dispose();
             const geometry = new this.THREE.PlaneGeometry(width, height);

@@ -1,13 +1,15 @@
 //@ts-check
 // @ts-ignore
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
-import { ThreeWorldRenderer } from "./ThreeWorldRenderer.js";
-import { WorldTimeSystem } from "./WorldTimeSystem.js";
+import { ThreeWorldRenderer } from "./Modules/ThreeWorldRenderer.js";
+import { WorldTimeSystem } from "./Modules/WorldTimeSystem.js";
 import { OpenWorldEngineView } from "../OpenWorldEngineView.js";
 import { CharacterWorldModule } from "./Characters/CharacterWorldModule.js";
 import { CameraDirectionUtil } from "./Characters/CameraDirectionUtil.js";
 import { ComponentsManager, html } from "../../WDevCore/WModules/WComponentsTools.js";
 import { AssetPreloader } from "./Characters/AssetPreloader.js";
+import { MinimapManager } from "./Modules/MinimapManager.js";
+import { FloatingMessageManager } from "./Modules/FloatingMessageManager.js";
 
 /**
  * Motor de mundo 3D mínimo. Mantiene las coordenadas lógicas X/Y de GameMap;
@@ -46,6 +48,8 @@ export class GameEngine3D {
         this.renderer = new ThreeWorldRenderer(this.canvas, {
             cameraHeight: options.cameraHeight ?? 16
         });
+        // Después de crear el renderer
+        this.minimap = null;
         this._onKeyDown = this._onKeyDown.bind(this);
         this._onKeyUp = this._onKeyUp.bind(this);
         this._onBlur = () => this.keys.clear();
@@ -110,17 +114,12 @@ export class GameEngine3D {
         window.addEventListener("blur", this._onMouseUp);
 
         this.THREE = THREE
-        this.TimeSystem = new WorldTimeSystem({
-            initialHour: 8,
-            day: 1,
-            gameHoursPerRealSecond: 1 / 60,
-            enabled: true
-        });
+        this.TimeSystem = view.WorldTimeSystem
         this.characters = new CharacterWorldModule(this, {
-            playerHeight: options.playerHeight ?? 3,
-            npcHeight: options.npcHeight ?? 3,
+            playerHeight: options.playerHeight ?? 1.8,
+            npcHeight: options.npcHeight ?? 1.8,
             followerSpacing: options.followerSpacing ?? 2,
-            npcInteractionRadius: options.npcInteractionRadius ?? 1.8,
+            npcInteractionRadius: options.npcInteractionRadius ?? 1,
             manageLeaderAnimation: false,
             managePlayerVisual: false,
             CharactersUtil: options.CharactersUtil
@@ -145,6 +144,8 @@ export class GameEngine3D {
                 hint.textContent = hint ? `[${hint.key}] ${hint.label}` : "";
             }
         }
+        /** @type {FloatingMessageManager | null} */
+        this.floatingMessages = null;
     }
 
     /**
@@ -158,47 +159,6 @@ export class GameEngine3D {
         this.maps[map.name] = map;
     }
 
-    /**
-     * @param {string} name
-     * @param {{x:number,y:number}} [position]
-     */
-    // GoToMap(name, position) {
-    //     const map = this.maps[name];
-    //     const nextMap = this.maps[name];
-
-    //     if (!nextMap) {
-    //         console.warn(`Mapa no encontrado: ${name}`);
-    //         return;
-    //     }
-
-    //     // Retirar objetos del mapa anterior.
-    //     for (const object of this.currentMap?.objects ?? []) {
-    //         if (object.rendered) {
-    //             object.destroy(this);
-    //         }
-    //     }
-
-    //     this.currentMap = nextMap;
-    //     if (!map) throw new Error(`Mapa no encontrado: ${name}`);
-    //     this.currentMap = map;
-
-    //     if (!this.SelectedCharacter) {
-    //         this.SelectedCharacter = this.Characters[0] ?? { x: map.spawnX ?? 1, y: map.spawnY ?? 1, speed: 3, direction: "down" };
-    //     }
-    //     const x = position?.x ?? map.spawnX ?? 1;
-    //     const y = position?.y ?? map.spawnY ?? 1;
-    //     this.SelectedCharacter.x = this._clampX(x);
-    //     this.SelectedCharacter.y = this._clampY(y);
-
-    //     this.renderer.setMap(map);
-    //     this._refreshPlayerTexture();
-    //     this.renderer.updatePlayer(this.SelectedCharacter);
-    //     this.renderer.render();
-    //     this.keys.clear();
-    //     this._interactPressed = false;
-    //     this.renderMapObjects();
-
-    // }
     /**
      * @param {string} name
      * @param {{x:number,y:number}} [position]
@@ -284,14 +244,7 @@ export class GameEngine3D {
     /**
      * @param {import("../../Common/CharacterModel.js").CharacterModel} character
      */
-    // async RegisterCharacter(character) {
-    //     if (!character) return;
-    //     if (!this.Characters.includes(character)) this.Characters.push(character);
-    //     if (!this.SelectedCharacter) this.SelectedCharacter = character;
-    //     if (typeof character.RegisterWordMapCharacter === "function") {
-    //         await character.RegisterWordMapCharacter(this.view.Config?.isFullPerspective ?? false);
-    //     }
-    // }
+
     async RegisterCharacter(character) {
         await this.characters.registerCharacter(
             character,
@@ -392,65 +345,7 @@ export class GameEngine3D {
             "down",
             this.view?.Config?.isFullPerspective ?? false
         );
-        // const camera = this.renderer.camera;
 
-        // camera.updateMatrixWorld(true);
-
-        // // Movimiento real sobre el suelo.
-        // const movement = new THREE.Vector3(dx, 0, dz);
-
-        // if (movement.lengthSq() < 0.000001) {
-        //     return "down";
-        // }
-
-        // movement.normalize();
-
-        // // Eje horizontal de la pantalla.
-        // const screenRight = new THREE.Vector3()
-        //     .setFromMatrixColumn(camera.matrixWorld, 0);
-
-        // screenRight.y = 0;
-        // screenRight.normalize();
-
-        // // Eje vertical de la pantalla proyectado sobre el suelo.
-        // const screenUp = new THREE.Vector3()
-        //     .setFromMatrixColumn(camera.matrixWorld, 1);
-
-        // screenUp.y = 0;
-
-        // // Evitamos una proyección degenerada.
-        // if (screenUp.lengthSq() < 0.000001) {
-        //     screenUp.set(0, 0, -1);
-        // } else {
-        //     screenUp.normalize();
-        // }
-
-        // // Coordenadas de movimiento relativas a la pantalla.
-        // const horizontal = movement.dot(screenRight);
-        // const vertical = movement.dot(screenUp);
-
-        // // Ángulo respecto a la dirección up.
-        // const angle = Math.atan2(horizontal, vertical);
-
-        // // Ocho sectores de 45 grados.
-        // const directions = [
-        //     "up",
-        //     "up_right",
-        //     "right",
-        //     "down_right",
-        //     "down",
-        //     "down_left",
-        //     "left",
-        //     "up_left"
-        // ];
-
-        // const sector = Math.round(
-        //     angle / (Math.PI / 4)
-        // );
-
-        // return directions[
-        //     (sector + 8) % 8
-        // ];
     }
 
 
@@ -691,8 +586,8 @@ export class GameEngine3D {
         if (source !== this._lastTextureSource) {
             this.renderer.setPlayerSprite(
                 source,
-                this.options.playerWidth ?? 2,
-                this.options.playerHeight ?? 3
+                this.options.playerWidth ?? 1,
+                this.options.playerHeight ?? 1.8
             );
             // @ts-ignore
             this._lastTextureSource = source;
@@ -730,7 +625,7 @@ export class GameEngine3D {
 
         if (!config?.url) return;
 
-        const height = config.height ?? this.options.playerHeight ?? 3;
+        const height = player.height ?? config.height ?? this.options.playerHeight ?? 1.8;
         const key = `${config.url}|${height}`;
 
         if (this._playerModelKey === key) return;
@@ -821,6 +716,15 @@ export class GameEngine3D {
         }
 
         this.renderer.render();
+        if (this.minimap) {
+            this.minimap.draw();
+        }
+
+        // Dibujar mensajes flotantes
+        if (this.floatingMessages) {
+            this.floatingMessages.draw();
+        }
+
 
         this.rafId = requestAnimationFrame(
             (time) => this._frame(time)
@@ -948,6 +852,29 @@ export class GameEngine3D {
             : null;
 
         this.options.onInteractionHint?.(this.interactionHint);
+    }
+
+    /**
+     * Inicializa el minimapa con un canvas.
+     * @param {HTMLCanvasElement} canvas
+     * @param {Object} [options]
+     */
+    initMinimap(canvas, options = {}) {
+        if (this.minimap) {
+            this.minimap.dispose();
+        }
+        this.minimap = new MinimapManager(this, canvas, options);
+    }
+    /**
+     * Inicializa el gestor de mensajes flotantes.
+     * @param {HTMLCanvasElement} canvas
+     * @param {Object} [options]
+     */
+    initFloatingMessages(canvas, options = {}) {
+        if (this.floatingMessages) {
+            this.floatingMessages.dispose();
+        }
+        this.floatingMessages = new FloatingMessageManager(this, canvas, options);
     }
 
 }

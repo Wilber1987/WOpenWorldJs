@@ -12,12 +12,27 @@ export class WorldObject {
         this.y = y;
         this.w = w;
         this.h = h;
-
         this.blocksMovement = options.blocks ?? true;
         this.rotation = options.rotation ?? 0;
 
         this.visual = null;
         this.rendered = false;
+
+        // ============ INTERACCIÓN UNIVERSAL ============
+        this.action = options.action ?? null;
+        this.automaticTrigger = options.automaticTrigger ?? false;
+        this.interactionRadius = options.interactionRadius ?? 1.6;
+        this.interactionKey = options.interactionKey ?? "E";
+        this.interactionLabel = options.interactionLabel ?? null;
+        this.interactionCooldown = options.interactionCooldown ?? 1.5;
+        this.showIndicator = options.showIndicator ?? (this.action != null);
+        this.indicatorHeight = options.indicatorHeight ?? 1.4;
+
+        this.isNear = false;
+        this.interactionDistance = Infinity;
+        this._armed = false;       // se arma cuando el jugador está fuera del radio
+        this._lastTrigger = -999;
+        this._indicator = this._indicator ?? null;
     }
 
     render(engine) {
@@ -77,6 +92,220 @@ export class WorldObject {
             ty >= occupiedMinY &&
             ty <= occupiedMaxY
         );
+    }
+
+    getInteractionHint() {
+        return (this.isNear && this.action) ? (this.interactionLabel ?? this.name) : null;
+    }
+
+    update(engine, delta = 0.016) {
+        const p = engine ? this._getPlayerPosition(engine) : null;
+        if (p) {
+            this.checkProximity(p);
+
+            if (!this.isNear) {
+                this._armed = true;                      // salió del radio: se rearma
+            } else if (
+                this.automaticTrigger && this.action && this._armed &&
+                !engine.isInteracting
+            ) {
+                const now = performance.now() / 1e3;
+                if (now - this._lastTrigger > this.interactionCooldown) {
+                    this._armed = false;                 // no vuelve a disparar hasta salir
+                    this._lastTrigger = now;
+                    engine.runInteraction(this, () => this._execute("auto"));
+                }
+            }
+        }
+        this._updateIndicator();
+        this.animate?.(delta, engine);
+    }
+    _THREE() { return this._threeRef; }
+
+    /**
+   * Tail unificado: escala el grupo, lo centra, lo añade a escena y
+   * marca rendered. Sustituye el bloque final de CADA render().
+   */
+    _finishGroup(engine, group, prefix) {
+        this._threeRef = engine.THREE;
+        this._armed = false; // si el jugador aparece ya dentro del radio, no dispara
+    }
+    _updateIndicator() {
+        if (!this.action || !this.showIndicator || !this.engine) return;
+
+        const THREE = this._THREE();
+        if (!THREE) return;
+
+        if (!this._indicator) {
+            // Crear textura del indicador (con fallback seguro)
+            const texture = ModernProp._indicatorTex(THREE, this.interactionKey);
+            if (!texture) return; // Si no hay textura, no crear el indicador
+
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: texture,
+                transparent: true,
+                depthWrite: false,
+                depthTest: false,
+                opacity: 0,
+                sizeAttenuation: true
+            }));
+
+            // Tamaño en unidades del mundo (NO hereda escala del padre)
+            sp.scale.set(0.45, 0.45, 1);
+            sp.userData.baseY = this.indicatorHeight ?? 1.4;
+            sp.visible = false;
+            sp.renderOrder = 9999;
+            sp.frustumCulled = false;
+
+            // 🔑 AGREGAR A LA ESCENA PRINCIPAL, no al visual del objeto
+            const scene = this.engine.renderer?.scene;
+            if (scene) {
+                scene.add(sp);
+                this._indicator = sp;
+                this._indicatorInScene = true;
+            } else {
+                return;
+            }
+        }
+
+        if (!this._indicator) return;
+
+        // Posicionar en coordenadas del mundo (centro del objeto + altura)
+        const anchor = this.getInteractionAnchor?.();
+        if (anchor) {
+            this._indicator.position.set(
+                anchor.x,
+                this._indicator.userData.baseY,
+                anchor.z
+            );
+        }
+
+        // Controlar visibilidad
+        this._indicator.visible = this.isNear;
+
+        if (this.isNear) {
+            const t = performance.now() / 1e3;
+            this._indicator.material.opacity = 0.7 + Math.sin(t * 5) * 0.3;
+            this._indicator.position.y =
+                this._indicator.userData.baseY + Math.sin(t * 3) * 0.05;
+        }
+    }
+    _getPlayerPosition(engine) {
+        const c = [
+            engine.player?.position, engine.character?.position,
+            engine.playerController?.position, engine.getPlayer?.()?.position,
+            engine.player?.visual?.position, engine.character?.visual?.position
+        ];
+        return c.find(p => p && typeof p.x === "number") ?? null;
+    }
+    /** Distancia horizontal del jugador al borde de la huella (no al centro). */
+    _distanceToFootprint(p) {
+        const dx = Math.max(this.x - p.x, 0, p.x - (this.x + this.w));
+        const dz = Math.max(this.y - p.z, 0, p.z - (this.y + this.h));
+        return Math.hypot(dx, dz);
+    }
+    checkProximity(worldPos) {
+        this.interactionDistance = this._distanceToFootprint(worldPos);
+        this.isNear = this.interactionDistance <= this.interactionRadius;
+        return this.isNear;
+    }
+
+    _getPlayerPosition(engine) {
+        const p = engine.getPlayerWorldPosition?.();
+        if (p) return p;
+        const c = [
+            engine.player?.position, engine.character?.position,
+            engine.playerController?.position, engine.getPlayer?.()?.position
+        ];
+        return c.find(q => q && typeof q.x === "number") ?? null;
+    }
+    /** Devuelve una Promise para que el motor mantenga el candado mientras dura la acción. */
+    _execute(source) {
+        this.use?.();
+        return Promise.resolve(
+            this.action?.(this, { type: source, state: this.getState() })
+        ).then(() => true);
+    }
+    interact() {
+        if (!this.isNear || !this.action) return false;
+        return this._execute("manual");
+    }
+    getState() { return null; }
+    /**
+ * Elimina la representación visual y el indicador.
+ */
+    destroy() {
+        if (this._smokeRAF) cancelAnimationFrame(this._smokeRAF);
+        if (this._smoke) {
+            this._smoke.tex.dispose();
+            this._smoke = null;
+        }
+
+        // Limpiar indicador
+        if (this._indicator) {
+            this._indicator.removeFromParent();
+            this._indicator.material.map?.dispose();
+            this._indicator.material.dispose();
+            this._indicator = null;
+        }
+
+        if (this.visual) {
+            this.visual.removeFromParent();
+            this.visual.traverse(child => {
+                if (child.isMesh || child.isSprite) {
+                    child.geometry?.dispose();
+                    const mats = Array.isArray(child.material) ? child.material : [child.material];
+                    mats.forEach(m => {
+                        if (m.map) m.map.dispose();
+                        m.dispose();
+                    });
+                }
+            });
+            this.visual = null;
+        }
+
+        this.rendered = false;
+        this.engine = null;
+    }
+    // ─── NUEVOS MÉTODOS BASE ───────────────────────────────
+
+    /** Centro del objeto en coordenadas de mundo (para interacción). */
+    get centerX() { return this.x + (this.w ?? 1) / 2; }
+    get centerY() { return this.y + (this.h ?? 1) / 2; }
+
+    /** Punto de anclaje para medir proximidad (centro del footprint). */
+    getInteractionAnchor() {
+        return { x: this.centerX, z: this.centerY };
+    }
+
+    /** Distancia horizontal del jugador al borde del footprint. */
+    _distanceToFootprint(p) {
+        const dx = Math.max(this.x - p.x, 0, p.x - (this.x + this.w));
+        const dz = Math.max(this.y - p.z, 0, p.z - (this.y + this.h));
+        return Math.hypot(dx, dz);
+    }
+
+    /** Distancia al ancla (centro), útil para objetos sin footprint claro. */
+    _distanceToAnchor(p) {
+        const a = this.getInteractionAnchor();
+        return Math.hypot(p.x - a.x, p.z - a.z);
+    }
+
+    /**
+     * Verifica proximidad del jugador.
+     * Usa distancia al footprint por defecto; subclases pueden sobreescribir.
+     */
+    checkProximity(worldPos) {
+        this.interactionDistance = this._distanceToFootprint(worldPos);
+        this.isNear = this.interactionDistance <= this.interactionRadius;
+        return this.isNear;
+    }
+
+    /** Devuelve el hint de interacción si está cerca y tiene acción. */
+    getInteractionHint() {
+        return (this.isNear && this.action)
+            ? (this.interactionLabel ?? this.name ?? 'Interactuar')
+            : null;
     }
 }
 
@@ -141,7 +370,7 @@ export class ModernProp extends WorldObject {
 
     getInteractionAnchor() { return { x: this.centerX, z: this.centerY }; }
 
-  
+
     getState() { return null; }
 
     _execute(source) {

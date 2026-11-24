@@ -1,8 +1,9 @@
 //@ts-check
 // @ts-ignore
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
-import { TextureManager } from "./Characters/TextureManager.js";
-import { Model3DManager } from "./Characters/Model3DManager.js";
+import { TextureManager } from "../Characters/TextureManager.js";
+import { Model3DManager } from "../Characters/Model3DManager.js";
+import { CharacterModel } from "../../../Common/CharacterModel.js";
 /**
  * Renderer 3D inicial. El plano del mapa usa X/Z:
  * - map.x -> world.x
@@ -39,7 +40,7 @@ export class ThreeWorldRenderer {
         // 🧊 Gestor de modelos 3D exportados desde Blender (glTF/GLB).
         this.model3d = new Model3DManager(this);
 
-        /** @type {import("./Characters/Model3DManager.js").Model3DInstance | null} */
+        /** @type {import("../Characters/Model3DManager.js").Model3DInstance | null} */
         this.playerModel = null;
         /** @type {string | null} */
         this._playerModelKey = null;
@@ -99,7 +100,7 @@ export class ThreeWorldRenderer {
 
         // Altura a la que enfoca la cámara cuando el zoom es máximo.
         // Debe ser aprox. la mitad de la altura del sprite (playerHeight / 2).
-        this.focusHeightAtMaxZoom = options.focusHeightAtMaxZoom ?? 1.8;
+        this.focusHeightAtMaxZoom = options.focusHeightAtMaxZoom ?? 1.4;
 
         // Desde qué zoom empieza a subir el foco (1 = zoom por defecto).
         this.focusStartZoom = options.focusStartZoom ?? 1.5;
@@ -107,8 +108,8 @@ export class ThreeWorldRenderer {
         // Altura actual suavizada del foco.
 
         this._focusHeight = 0;
-        this.minCameraZoom = options.minCameraZoom ?? 2;
-        this.maxCameraZoom = options.maxCameraZoom ?? 10;
+        this.minCameraZoom = options.minCameraZoom ?? 1;
+        this.maxCameraZoom = options.maxCameraZoom ?? 20;
 
         this.camera.zoom = options.cameraZoom ?? this.minCameraZoom;
 
@@ -155,17 +156,17 @@ export class ThreeWorldRenderer {
 
         this.lightingKeys = [
             {
-                hour: 8, ambient: 0.90, sun: 2.4, ambientColor: "#dfe9ff", groundColor: "#6a6a4a",
+                hour: 8, ambient: 0.90, sun: 2.4, ambientColor: "#f0c9a8", groundColor: "#6e5445",
                 sunColor: "#ffe2b8", skyColor: "#87a9bd", skyMix: 0
             },
 
             {
-                hour: 12, ambient: 0.85, sun: 3.0, ambientColor: "#cfe1ff", groundColor: "#5f6347",
+                hour: 12, ambient: 0.85, sun: 3.0, ambientColor: "#f0c9a8", groundColor: "#6e5445",
                 sunColor: "#fff4e0", skyColor: "#87a9bd", skyMix: 0
             },
 
             {
-                hour: 15, ambient: 0.80, sun: 2.7, ambientColor: "#d8e4ff", groundColor: "#665f48",
+                hour: 15, ambient: 0.80, sun: 2.7, ambientColor: "#f0c9a8", groundColor: "#6e5445",
                 sunColor: "#ffe3b0", skyColor: "#91a6bd", skyMix: 0.05
             },
 
@@ -435,9 +436,9 @@ export class ThreeWorldRenderer {
      * Carga (o reutiliza) el modelo 3D del jugador y oculta el sprite.
      * Si la carga falla, el sprite sigue mostrándose.
      *
-     * @param {any} character
+     * @param {CharacterModel} character
      * @param {{ height?: number }} [options]
-     * @returns {Promise<import("./Characters/Model3DManager.js").Model3DInstance | null>}
+     * @returns {Promise<import("../Characters/Model3DManager.js").Model3DInstance | null>}
      */
     async loadPlayerModel(character, options = {}) {
         const config = this.model3d.normalizeConfig(
@@ -446,7 +447,7 @@ export class ThreeWorldRenderer {
 
         if (!config?.url) return null;
 
-        const height = config.height ?? options.height ?? 3;
+        const height = config.height ?? options.height ?? 1.8;
         const key = `${config.url}|${height}`;
 
         if (this.playerModel && this._playerModelKey === key) {

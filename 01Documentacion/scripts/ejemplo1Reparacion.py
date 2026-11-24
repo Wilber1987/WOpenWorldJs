@@ -21,7 +21,7 @@ import bmesh
 # 1. CONFIGURACION
 # ============================================================
 
-CHARACTER = "20261120110507_Lila"
+CHARACTER = "20261123091005_Alexandra"
 
 DRY_RUN = False
 SAVE_COPY = True
@@ -45,7 +45,7 @@ TEX_DIR = os.path.join(
 # 2. CONFIGURACION DEL PELO
 # ============================================================
 
-HAIR_COLOR_KEY = "red"
+HAIR_COLOR_KEY = "silver"
 
 HAIR_ALPHA_GAMMA = 0.05
 HAIR_CLIP = 0.5

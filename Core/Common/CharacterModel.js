@@ -89,8 +89,8 @@ export class CharacterModel {
         this.state = props?.state ?? 'idle'; // idle, walk, attack, etc.
         /**@type {String} */
         this.direction = props?.direction ?? 'down'; // up, down, left, right
-        /**@type {Number} */
-        this.scale = props?.scale ?? 3; // factor de tamaño (1 = 1 bloque)
+        //**@type {Number} */
+        //this.scale = props?.scale ?? 1.8; // factor de tamaño (1 = 1 bloque)
         //estadisticas del persaonaje
         /**@type {Object.<string, any>} */
         this.Stats = props?.Stats ?? {
@@ -144,10 +144,10 @@ export class CharacterModel {
         this.width = props?.width ?? 1;
 
         /**@type {Number} */
-        this.height = props?.height ?? (this.isFemale ? 2.9 : 3);
+        this.height = props?.height ?? (this.isFemale ? 1.8 : 2);
 
-        /** @type {number | undefined} */
-        this.tileHeight = props?.height ?? (this.isFemale ? 2.9 : 3);
+        //** @type {number | undefined} */
+        //this.tileHeight = props?.height ?? (this.isFemale ? 2.9 : 3);
 
         /**@type {Boolean} */
         this.isEnemy = props?.isEnemy ?? false
@@ -248,7 +248,7 @@ export class CharacterModel {
      * @returns {boolean}
      */
     Is3DModel() {
-        return  this.model3d != null && this.model3d !== "";
+        return this.model3d != null && this.model3d !== "";
     }
 
     /**
@@ -394,6 +394,8 @@ export class CharacterModel {
     }
 
     isFemale = false
+
+    //#region FLUJOS DE VNENGINE ----------------------------------
     /**
      * Carga una secuencia de sprites numerados automáticamente
      * Espera a que TODAS las imágenes se carguen antes de retornar
@@ -512,6 +514,8 @@ export class CharacterModel {
     Hide() {
         return Character.Hide(this.Name);
     }
+
+    //#endregion FLUJOS DE VNENGINE ----------------------------------
 
     //acciones de openworl
     static SpriteCache = new Map();

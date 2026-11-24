@@ -27,12 +27,12 @@ export class CharacterWorldModule {
             playerHeight:
                 options.playerHeight ??
                 engine.options?.playerHeight ??
-                3,
+                1.8,
 
             npcHeight:
                 options.npcHeight ??
                 engine.options?.npcHeight ??
-                3,
+                1.8,
 
             followerSpacing:
                 options.followerSpacing ??

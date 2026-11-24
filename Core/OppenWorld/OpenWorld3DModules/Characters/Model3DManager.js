@@ -429,11 +429,11 @@ export class Model3DManager {
                 if (!material || fixedMaterials.has(material)) continue;
 
                 if (/shoes|boot|bota/i.test(object.name)) {
-                    object.renderOrder = 1000;
+                    //object.renderOrder = 1;
                     for (const m of materials) {
                         //m.depthTest = false;   // la bota siempre se pinta encima
                         //m.depthWrite = false;
-                        m.needsUpdate = true;
+                        //m.needsUpdate = true;
                     }
                 }
 

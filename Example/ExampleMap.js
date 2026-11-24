@@ -156,11 +156,9 @@ function buildStructures(map) {
     // Calles Verticales: x=12..15, x=26..29, x=40..43
 
     // --- FILA 1 (Norte, y=2..11) ---
-    house(3, 5, 0, id++, `Casa ${id}`);   // Mira al Sur
-    //h(7, 5,  0, id++, `Casa ${id}`);
+    //house(3, 5, 0, id++, `Casa ${id}`);   // Mira al Sur
 
-    house(17, 5, 0, id++, `Casa ${id}`);
-    //h(21, 5,  0, id++, `Casa ${id}`);
+    //house(17, 5, 0, id++, `Casa ${id}`);
 
     modernHouse(32, 4, 0, id++, `Moderna ${id}`); // Casa moderna grande
 
@@ -175,26 +173,26 @@ function buildStructures(map) {
     map.place(villa1);
 
     // --- FILA 2 (Centro-Norte, y=16..25) ---
-    house(6, 17, -Math.PI / 2, id++, `Casa ${id}`); // Mira al Este
-    //h(6, 21,  -Math.PI/2, id++, `Casa ${id}`);
+    //house(6, 17, -Math.PI / 2, id++, `Casa ${id}`); // Mira al Este
 
     // Manzana densa (houseWidth casas mirando al norte y sur de su calle interna)
-    house(17, 17, Math.PI, id++, `Casa ${id}`);  // Mira al Norte
-    //h(21, 17,  Math.PI, id++, `Casa ${id}`);
-    house(17, 20, 0, id++, `Casa ${id}`);        // Mira al Sur
-    //h(21, 20,  0, id++, `Casa ${id}`);
+    //house(17, 17, Math.PI, id++, `Casa ${id}`);  // Mira al Norte
+    //house(17, 20, 0, id++, `Casa ${id}`);        // Mira al Sur
 
-    house(31, 17, Math.PI, id++, `Casa ${id}`);
-    //h(35, 17,  Math.PI, id++, `Casa ${id}`);
-    house(31, 20, 0, id++, `Casa ${id}`);
-    //h(35, 20,  0, id++, `Casa ${id}`);
+    //house(31, 17, Math.PI, id++, `Casa ${id}`);
+    //house(31, 20, 0, id++, `Casa ${id}`);
 
-    house(46, 17, Math.PI / 2, id++, `Casa ${id}`); // Mira al Oeste
-    //h(46, 21,  Math.PI/2, id++, `Casa ${id}`);
+    //house(46, 17, Math.PI / 2, id++, `Casa ${id}`); // Mira al Oeste
 
     // --- FILA 3 (Centro-Sur, y=31..40) ---
     house(6, 32, -Math.PI / 2, id++, `Casa ${id}`);
-    //h(6, 36,  -Math.PI/2, id++, `Casa ${id}`);
+    house(15, 32, -Math.PI / 2, id++, `Casa ${id}`);
+    house(6, 41, -Math.PI / 2, id++, `Casa ${id}`);
+
+    // --- FILA 4 (Sur, y=45..52) - DESPEJADA PARA PORTALES ---
+    
+
+    //house(46, 46, Math.PI / 2, id++, `Casa ${id}`);
 
     // Plaza del barrio (Respiro visual y mobiliaro urbano)
     map.place(new WoodenBench(18, 33, { length: 2, rotation: 0 }));
@@ -213,12 +211,7 @@ function buildStructures(map) {
     villa2.createGardenVegetation({ tree: { quality: "low" }, bush: { swayIntensity: 0.4 } }).forEach(v => map.place(v));
     map.place(villa2);
 
-    // --- FILA 4 (Sur, y=45..52) - DESPEJADA PARA PORTALES ---
-    house(6, 46, -Math.PI / 2, id++, `Casa ${id}`);
-    //h(6, 50,  -Math.PI/2, id++, `Casa ${id}`);
-
-    house(46, 46, Math.PI / 2, id++, `Casa ${id}`);
-    //h(46, 50,  Math.PI/2, id++, `Casa ${id}`);
+    
 
     // --- MOBILIARIO URBANO (Farolas en la avenida central) ---
     for (let x = 18; x < 40; x += 6) {
@@ -471,7 +464,6 @@ function buildStructures(map) {
     ];
 
 
-    //Heero.isFollower = true;
 
     Alexandra.isFollower = true;
     map.NPCs = [Alisa, Witch, Alexandra, dana]
