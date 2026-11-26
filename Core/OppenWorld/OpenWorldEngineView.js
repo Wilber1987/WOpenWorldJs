@@ -1,6 +1,5 @@
 //@ts-check
 import { CharacterModel } from "../Common/CharacterModel.js";
-import { GameEngine } from "./GameEngine.js";
 import { GameMap } from "./OpenWordModules/Models.js";
 import { ComponentsManager, html, WRender } from "../WDevCore/WModules/WComponentsTools.js";
 import { css } from "../WDevCore/WModules/WStyledRender.js";
@@ -50,6 +49,7 @@ class OpenWorldEngineView extends HTMLElement {
         /**@type {HTMLCanvasElement} */
         // @ts-ignore
         this.BattleCanvas = html`<canvas id="battle-canvas"></canvas>`;
+        // Crear mensajes antes de Draw().
         this.Draw();
 
         this.character = Config?.character;
@@ -66,7 +66,7 @@ class OpenWorldEngineView extends HTMLElement {
         if (this.character) {
             CharactersUtil.assignLeader(this.character, this.Characters)
         }
-        this.GameEngine = new GameEngine(this);
+        this.GameEngine;
 
         // Dentro del constructor, DESPUÉS de this.GameEngine = new GameEngine(this):
         // Crear canvas del minimapa (puede estar en el DOM o shadow DOM)
@@ -79,6 +79,7 @@ class OpenWorldEngineView extends HTMLElement {
         vnEngine.SetWorldTimeSystem(this.WorldTimeSystem);
         this.World3DEngine = new GameEngine3D(this, {
             canvas: this.Canvas,
+            battleCanvas: this.BattleCanvas,
             //maneja la altura del personaje
             playerWidth: 1,
             playerHeight: 1.8,
@@ -137,6 +138,7 @@ class OpenWorldEngineView extends HTMLElement {
         const layout = html`<div id="stage-wrap">
             <div id="game">
                 ${this.Canvas}
+                ${this.BattleCanvas}
                 ${this.CanvasFloatingMessages}
                 <div id="hud"
                     style="position:absolute;left:8px;top:8px;color:#fff;font-family:monospace;background:rgba(0,0,0,0.35);padding:6px;border-radius:6px;font-size:13px">
@@ -248,22 +250,22 @@ class OpenWorldEngineView extends HTMLElement {
      * @returns {CharacterModel[]} 
      * */
     GetParty(...aditionalMembers) {
-        const party = this.GameEngine.Characters.filter(
-            character => character.partyPosition != undefined
-        )
-        if (party.length == 0) {
-            this.GameEngine.SelectedCharacter.partyPosition = 0;
-            return this.GetParty(...aditionalMembers);
-        }
-        party.push(...aditionalMembers)
-        // @ts-ignore
-        return party.sort((a, b) => a.partyPosition - b.partyPosition);;
+        // const party = this.GameEngine.Characters.filter(
+        //     character => character.partyPosition != undefined
+        // )
+        // if (party.length == 0) {
+        //     this.GameEngine.SelectedCharacter.partyPosition = 0;
+        //     return this.GetParty(...aditionalMembers);
+        // }
+        // party.push(...aditionalMembers)
+        // // @ts-ignore
+        // return party.sort((a, b) => a.partyPosition - b.partyPosition);;
     }
     /**
     * @param {CharacterModel} character 
     */
     async RegisterCharacter(character) {
-        await this.GameEngine.RegisterCharacter(character);
+        //await this.GameEngine.RegisterCharacter(character);
     }
 
     update() {
@@ -279,7 +281,7 @@ class OpenWorldEngineView extends HTMLElement {
             // @ts-ignore
             this.style.opacity = 0;
             this.style.pointerEvents = "none"
-            this.GameEngine.active = false
+            //this.GameEngine.active = false
         }, 500);
     }
     connectToDom = () => {
@@ -293,7 +295,7 @@ class OpenWorldEngineView extends HTMLElement {
 
         // Detener el motor
         if (this.GameEngine) {
-            this.GameEngine.active = false;
+            //this.GameEngine.active = false;
         }
 
         // Opcional: limpiar listeners (aunque window listeners persisten)
@@ -304,7 +306,7 @@ class OpenWorldEngineView extends HTMLElement {
      */
     AddMap(map) {
         //TODO OLD
-        this.GameEngine.addMap(map);
+        //this.GameEngine.addMap(map);
         this.World3DEngine.addMap(map);
     }
     /**
@@ -350,7 +352,7 @@ class OpenWorldEngineView extends HTMLElement {
         ComponentsManager.modalFunction(loadView)
         loadView.remove()
         if (autoConnectMap) {
-            await this.GoToMap(Object.keys(this.GameEngine.maps)[0])
+            //await this.GoToMap(Object.keys(this.GameEngine.maps)[0])
         }
     }
     /**
@@ -369,12 +371,12 @@ class OpenWorldEngineView extends HTMLElement {
             setTimeout(() => {
                 this.LoadScreen.hide();
             }, 1000);
-            this.GameEngine.battleSystem.startBattle(party, enemies);
+            //this.GameEngine.battleSystem.startBattle(party, enemies);
         } catch (error) {
             console.error('❌ Error cargando sprites de batalla:', error);
             this.LoadScreen.hide();
             // Fallback: iniciar batalla aunque los sprites no estén completos
-            this.GameEngine.battleSystem.startBattle(party, enemies);
+            //this.GameEngine.battleSystem.startBattle(party, enemies);
         }
     }
 
@@ -572,6 +574,24 @@ class OpenWorldEngineView extends HTMLElement {
             opacity: 0.75;
             font-size: 12px;
         }
+
+        #game > #battle-canvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+
+        #game > #battle-canvas {
+            z-index: 2;
+            display: none;
+        }
+
+
+
+
                 
      `
 }

@@ -10,6 +10,7 @@ import { ComponentsManager, html } from "../../WDevCore/WModules/WComponentsTool
 import { AssetPreloader } from "./Characters/AssetPreloader.js";
 import { MinimapManager } from "./Modules/MinimapManager.js";
 import { FloatingMessageManager } from "./Modules/FloatingMessageManager.js";
+import { BattleSystem3D } from "./Modules/BattleSystem3D.js";
 
 /**
  * Motor de mundo 3D mínimo. Mantiene las coordenadas lógicas X/Y de GameMap;
@@ -48,6 +49,10 @@ export class GameEngine3D {
         this.renderer = new ThreeWorldRenderer(this.canvas, {
             cameraHeight: options.cameraHeight ?? 16
         });
+        // BattleSystem3D necesita THREE desde su constructor.
+        this.THREE = THREE;
+        // El combate comparte únicamente el WebGLRenderer y el caché GLB; tiene Scene y Camera propias.
+        this.battleSystem = new BattleSystem3D(this, options.battle ?? {});
         // Después de crear el renderer
         this.minimap = null;
         this._onKeyDown = this._onKeyDown.bind(this);
@@ -56,7 +61,9 @@ export class GameEngine3D {
         this._onWheel = (/** @type {{ preventDefault: () => void; deltaY: number; }} */ event) => {
             event.preventDefault();
             // Rueda arriba acerca; rueda abajo aleja.
-            this.renderer.zoomCamera(Math.exp(-event.deltaY * 0.001));
+            const factor = Math.exp(-event.deltaY * 0.001);
+            if (this.battleSystem?.isActive) this.battleSystem.zoomCamera(factor);
+            else this.renderer.zoomCamera(factor);
         };
         this._onContextMenu = (/** @type {{ preventDefault: () => any; }} */ event) => event.preventDefault();
 
@@ -86,11 +93,10 @@ export class GameEngine3D {
 
             const dir = this.invertMouseX ? -1 : 1;
 
-            this.renderer.rotateCamera(
-                -dx * this.mouseRotateSpeed * dir,
-                this.mousePitchEnabled ? dy * this.mouseRotateSpeed : 0,
-                0
-            );
+            const yaw = -dx * this.mouseRotateSpeed * dir;
+            const pitch = this.mousePitchEnabled ? dy * this.mouseRotateSpeed : 0;
+            if (this.battleSystem?.isActive) this.battleSystem.rotateCamera(yaw, pitch);
+            else this.renderer.rotateCamera(yaw, pitch, 0);
         };
 
         this._onMouseUp = (event) => {
@@ -230,6 +236,7 @@ export class GameEngine3D {
             y: this.SelectedCharacter.y
         });
 
+        this.syncDeathStates();
         this._refreshPlayerTexture();
         this.renderer.updatePlayer(this.SelectedCharacter);
         this.renderer.render();
@@ -297,6 +304,25 @@ export class GameEngine3D {
             return;
         }
 
+        // En combate el teclado controla la cámara: 1/2/3 = presets; flechas, Z/C, R/F = rotar/inclinar;
+        // +/- = zoom. (El movimiento del mundo está bloqueado, así que no hay conflicto.)
+        if (this.battleSystem?.isActive) {
+            const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName ?? "");
+            if (!typing) {
+                const presetByKey = { "1": "third", "2": "isometric", "3": "topdown" };
+                if (presetByKey[key]) {
+                    event.preventDefault();
+                    if (!event.repeat) this.battleSystem.setCameraPreset(presetByKey[key]);
+                    return;
+                }
+                if (["r", "f", "+", "=", "-", "_"].includes(key)) {
+                    event.preventDefault();
+                    this.keys.add(key);
+                    return;
+                }
+            }
+        }
+
         if ([
             "w", "a", "s", "d",
             "arrowup", "arrowdown", "arrowleft", "arrowright",
@@ -305,6 +331,39 @@ export class GameEngine3D {
         ].includes(key)) {
             event.preventDefault();
             this.keys.add(key);
+        }
+    }
+
+    /**
+     * Cámara de combate por teclado (se llama cada frame mientras hay batalla).
+     * Cualquier tecla aquí cancela la transición del preset y deja la cámara libre.
+     * @param {number} dt
+     */
+    _updateBattleCameraKeys(dt) {
+        const k = this.keys;
+        const yawDir = Number(k.has("c") || k.has("arrowright")) - Number(k.has("z") || k.has("arrowleft"));
+        const pitchDir = Number(k.has("r") || k.has("arrowup")) - Number(k.has("f") || k.has("arrowdown"));
+        const zoomDir = Number(k.has("+") || k.has("=")) - Number(k.has("-") || k.has("_"));
+        const rotSpeed = this.options.cameraRotationSpeed ?? 1.8;
+        const pitchSpeed = this.options.cameraPitchSpeed ?? 1.2;
+        if (yawDir || pitchDir) this.battleSystem.rotateCamera(yawDir * rotSpeed * dt, pitchDir * pitchSpeed * dt);
+        if (zoomDir) this.battleSystem.zoomCamera(Math.exp(zoomDir * 1.2 * dt));
+    }
+
+    /**
+     * Mantiene sincronizado el estado "death" de los personajes del grupo:
+     * con hp <= 0 quedan tumbados (animación "death" forzada); si vuelven a tener
+     * hp > 0 (revivir/curar) se limpia y retoman idle/walk automáticamente.
+     */
+    syncDeathStates() {
+        for (const character of this.Characters ?? []) {
+            if (!character?.Stats) continue;
+            const dead = Number(character.Stats.hp ?? 1) <= 0;
+            if (dead) {
+                if (character._forcedAnim !== "death") character.playAnimation?.("death", false);
+            } else if (character._forcedAnim === "death") {
+                character.clearForcedAnimation?.();
+            }
         }
     }
     /**
@@ -361,6 +420,10 @@ export class GameEngine3D {
             this._isActionExecuting ||
             this.battleSystem?.isActive === true;
 
+        // Un personaje caído (hp <= 0) queda tumbado en el mapa y no puede moverse.
+        this.syncDeathStates();
+        const leaderDead = Number(player?.Stats?.hp ?? 1) <= 0;
+
         // Q/E giran la cámara de forma continua mientras se mantienen pulsadas.
         const rotationSpeed =
             this.options.cameraRotationSpeed ?? 1.8;
@@ -407,7 +470,8 @@ export class GameEngine3D {
         const canMove =
             Boolean(player) &&
             input.moving &&
-            !blocked;
+            !blocked &&
+            !leaderDead;
 
         if (canMove) {
             const speed = this.options.moveSpeed ?? player.speed ?? 3;
@@ -439,7 +503,12 @@ export class GameEngine3D {
             if (this._canOccupy(nextX, player.y)) player.x = nextX;
             if (this._canOccupy(player.x, nextY)) player.y = nextY;
 
-            // Dirección visual relativa a la cámara.
+            // 🧭 Rumbo en MUNDO para el modelo 3D: mira hacia donde camina,
+            // sin importar hacia dónde apunte la cámara. (Los sprites siguen
+            // usando `player.direction`, relativa a la cámara, aquí abajo.)
+            player.facingYaw = Math.atan2(direction.x, direction.z);
+
+            // Dirección visual relativa a la cámara (sprites 2D).
             player.direction = this._getCameraRelativeDirection(
                 dx,
                 dy
@@ -451,7 +520,10 @@ export class GameEngine3D {
         // Así el jugador no se queda animando "walk" durante una acción.
         const movingForAnimation = canMove;
 
-        if (player) {
+        // La representación del jugador del mundo queda pausada durante batalla.
+        // BattleSystem3D muestra su propia instancia GLB; actualizar aquí el player
+        // volvería a hacer visible/mover el modelo original y produciría duplicados.
+        if (player && !this.battleSystem?.isActive) {
             if (typeof player.updateAnimation === "function") {
                 player.updateAnimation(dt, movingForAnimation);
             }
@@ -460,15 +532,12 @@ export class GameEngine3D {
             this.renderer.updatePlayer(player, undefined, dt);
         }
 
-        // NPCs y followers.
-        // Les pasamos el movimiento efectivo del líder.
-        this.characters.update(dt, movingForAnimation);
-
-        // 👈 NUEVO: Animar los indicadores de interacción de personajes
-        this.characters.updateIndicators(dt);
-
-
-        this._updateInteractions(dt);
+        // Durante el combate se congela la simulación de NPC/followers e interacciones.
+        if (!this.battleSystem?.isActive) {
+            this.characters.update(dt, movingForAnimation);
+            this.characters.updateIndicators(dt);
+            this._updateInteractions(dt);
+        }
     }
 
 
@@ -651,9 +720,25 @@ export class GameEngine3D {
     }
 
 
+    /** Registra un mapa de batalla por id: Object3D o factory async. */
+    registerBattleMap(id, factory) {
+        this.battleSystem.registerMap(id, factory);
+    }
+
+    /** Cambia el mapa usado por defecto cuando startBattle no recibe options.map. */
+    setDefaultBattleMap(mapId) {
+        this.battleSystem.defaultMap = mapId;
+    }
+
+    /** Inicia combate. options.map/mapId sobrescribe el mapa base configurado. */
+    startBattle(party, enemies, options = {}) {
+        return this.battleSystem.startBattle(party, enemies, options);
+    }
+
     dispose() {
         this.stop();
         this.disposed = true;
+        this.battleSystem?.dispose();
         this.characters?.dispose();
         this.canvas.removeEventListener("keydown", this._onKeyDown);
         this.canvas.removeEventListener("keyup", this._onKeyUp);
@@ -706,23 +791,26 @@ export class GameEngine3D {
 
         this.lastTime = timestamp;
 
-        // Avance automático del reloj.
-        this.TimeSystem.update(dt);
-
-        this._updateVisualTime(dt);
-
-        if (this.currentMap && this.SelectedCharacter) {
-            this._update(dt);
-        }
-
-        this.renderer.render();
-        if (this.minimap) {
-            this.minimap.draw();
-        }
-
-        // Dibujar mensajes flotantes
-        if (this.floatingMessages) {
-            this.floatingMessages.draw();
+        if (this.battleSystem?.isActive) {
+            // La simulación de exploración queda suspendida; se renderiza EXCLUSIVAMENTE
+            // la Scene de batalla. No se muta ni se oculta ningún objeto del mundo.
+            this._updateBattleCameraKeys(dt);
+            this.battleSystem.update(dt);
+            if (this.battleSystem.isActive) {
+                this.renderer.renderScene(this.battleSystem.scene, this.battleSystem.camera.camera);
+            } else {
+                // La batalla se cerró en este frame: se vuelve al mundo sin dibujar una escena vacía.
+                this.keys.clear();
+                this._interactPressed = false;
+                this.renderer.render();
+            }
+        } else {
+            this.TimeSystem.update(dt);
+            this._updateVisualTime(dt);
+            if (this.currentMap && this.SelectedCharacter) this._update(dt);
+            this.renderer.render();
+            if (this.minimap) this.minimap.draw();
+            if (this.floatingMessages) this.floatingMessages.draw();
         }
 
 

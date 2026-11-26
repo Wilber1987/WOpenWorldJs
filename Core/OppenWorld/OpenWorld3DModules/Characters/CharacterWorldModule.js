@@ -138,7 +138,7 @@ export class CharacterWorldModule {
 
         if (this.options.managePlayerVisual && this.leader) {
             this.visuals.update(this.leader, {
-                visible: (this.leader.Stats?.hp ?? 1) > 0,
+                visible: true, // caído = tumbado (state "death"), no invisible
                 height: this.options.playerHeight
             });
         }
@@ -162,7 +162,7 @@ export class CharacterWorldModule {
 
         if (this.options.managePlayerVisual && this.leader) {
             this.visuals.update(this.leader, {
-                visible: (this.leader.Stats?.hp ?? 1) > 0,
+                visible: true, // caído = tumbado (state "death"), no invisible
                 height: this.options.playerHeight
             });
         }

@@ -72,6 +72,13 @@ export class FollowerController {
             }
 
             follower.direction = leader.direction ?? "down";
+
+            // Modelo 3D: hereda el rumbo en mundo del líder y reinicia el rastreo.
+            this.module.engine.renderer?.model3d?.resetFacing?.(follower);
+            if (Number.isFinite(leader.facingYaw)) {
+                follower.facingYaw = leader.facingYaw;
+            }
+
             follower.state = "idle";
             follower.animFrame = 0;
             follower.animTimer = 0;
@@ -122,6 +129,21 @@ export class FollowerController {
         let prevDir = leader.direction ?? "down";
 
         for (const follower of this.getFollowers()) {
+            // Aliado caído (hp <= 0): se queda tumbado donde está y no sigue al líder.
+            // La cadena de seguimiento continúa con el último aliado en pie.
+            if (Number(follower.Stats?.hp ?? 1) <= 0) {
+                try {
+                    follower.updateAnimation?.(dt, false);
+                } catch (error) {
+                    console.warn("Error animación follower caído", follower?.Name, error);
+                }
+                this.module.visuals.update(follower, {
+                    visible: true,
+                    height: opts.playerHeight ?? 1.6
+                });
+                continue;
+            }
+
             const st = this._state(follower);
 
             const target = this._getPosition(prevX, prevY, prevDir, spacing);
@@ -294,4 +316,4 @@ export class FollowerController {
         );
         return { x: leaderX + off.x, y: leaderY + off.z };
     }
-}
+}

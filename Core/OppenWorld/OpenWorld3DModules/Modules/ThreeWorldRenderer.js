@@ -108,12 +108,12 @@ export class ThreeWorldRenderer {
         // Altura actual suavizada del foco.
 
         this._focusHeight = 0;
-        this.minCameraZoom = options.minCameraZoom ?? 1;
+        this.minCameraZoom = options.minCameraZoom ?? 2.5;
         this.maxCameraZoom = options.maxCameraZoom ?? 20;
 
         this.camera.zoom = options.cameraZoom ?? this.minCameraZoom;
 
-         // Orbita esférica alrededor del objetivo: yaw controla el giro horizontal.
+        // Orbita esférica alrededor del objetivo: yaw controla el giro horizontal.
         // Orientación inicial de la cámara.
         // Inclinación desde el horizonte.
         // 58 grados ofrece una vista 3/4 más clara.
@@ -126,10 +126,6 @@ export class ThreeWorldRenderer {
 
        
         this.camera.updateProjectionMatrix();
-
-        // this.scene.add(new THREE.HemisphereLight(0xffffff, 0x59634b, 2));
-        //const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-
         // Iluminación principal del mundo.
         this.ambientLight = new THREE.HemisphereLight(
             0xffffff,
@@ -258,6 +254,7 @@ export class ThreeWorldRenderer {
 
         this.camera.aspect = width / height;
         this.camera.updateProjectionMatrix();
+        this.onResize?.(width, height);
     }
 
     /**
@@ -590,12 +587,15 @@ export class ThreeWorldRenderer {
         // 🧊 Modelo 3D del jugador (si existe).
         if (this.playerModel) {
             this.playerModel.setPosition(position.x, position.y, groundY);
+            // Respeta movimientos externos (escenas/scripts) del jugador.
+            this.model3d.trackMovementFacing?.(position);
             this.playerModel.setYaw(
                 this.model3d.resolveYaw(position, this.camera),
                 dt
             );
             this.playerModel.setState(position.state ?? "idle");
-            this.playerModel.setVisible((position.Stats?.hp ?? 1) > 0);
+            // Un personaje con hp <= 0 NO se oculta: queda tumbado con la animación "death".
+            this.playerModel.setVisible(true);
             this.playerModel.update(dt);
         }
 
@@ -713,6 +713,15 @@ export class ThreeWorldRenderer {
     }
     render() {
         this.renderer.render(this.scene, this.camera);
+    }
+
+    /** Renderiza una escena externa usando el mismo WebGLRenderer/canvas. */
+    renderScene(scene, camera) {
+        if (!scene || !camera) return;
+        const rect = (this.canvas.parentElement ?? this.canvas).getBoundingClientRect();
+        camera.aspect = Math.max(1, rect.width) / Math.max(1, rect.height);
+        camera.updateProjectionMatrix();
+        this.renderer.render(scene, camera);
     }
 
     clearWorld() {
@@ -1517,7 +1526,5 @@ export class ThreeWorldRenderer {
 
         return this.focusHeightAtMaxZoom * eased;
     }
-
-    
 
 }

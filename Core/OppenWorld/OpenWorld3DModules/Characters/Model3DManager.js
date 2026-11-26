@@ -57,8 +57,13 @@ const ANIMATION_ALIASES = {
     walk: ["walk", "walking", "run", "running", "move", "move_forward", "caminar", "correr"],
     attack: ["attack", "attack_1", "hit", "slash", "swing", "atacar"],
     battle: ["battle", "combat", "fight", "battle_idle", "combat_idle"],
-    death: ["death", "die", "dying", "dead", "morir"]
+    death: ["death", "die", "dying", "dead", "morir"],
+    cast: ["cast", "spell", "magic", "casting", "hechizo"],
+    hit: ["hit_react", "hurt", "damage", "damaged", "get_hit", "gethit", "impact"]
 };
+
+/** Estados que por defecto se reproducen UNA vez y se quedan en el último frame. */
+const ONE_SHOT_STATES = new Set(["death"]);
 
 /**
  * Instancia viva de un modelo 3D (una por personaje).
@@ -91,9 +96,14 @@ export class Model3DInstance {
 
     /**
      * Reproduce el clip asociado al estado del personaje (idle, walk, attack...).
+     *
      * @param {string} [state]
+     * @param {{ loop?: boolean, restart?: boolean }} [options]
+     *   - loop: false => se reproduce una vez y se queda en el último frame
+     *     (por defecto solo "death" es de una sola pasada).
+     *   - restart: reinicia el clip aunque ya sea el actual (ataques repetidos).
      */
-    setState(state = "idle") {
+    setState(state = "idle", options = {}) {
         if (!this.mixer || this.actions.size === 0) return;
 
         let clipName = this._resolveClipName(state);
@@ -111,7 +121,7 @@ export class Model3DInstance {
             return;
         }
 
-        if (clipName === this.currentClip) return;
+        if (clipName === this.currentClip && !options.restart) return;
 
         const next = this.actions.get(clipName);
         if (!next) return;
@@ -120,20 +130,44 @@ export class Model3DInstance {
             ? this.actions.get(this.currentClip)
             : null;
 
+        const once = options.loop === undefined
+            ? ONE_SHOT_STATES.has(state)
+            : options.loop === false;
+
         next.reset();
         next.enabled = true;
         next.setEffectiveTimeScale(1);
         next.setEffectiveWeight(1);
+        if (once) {
+            next.setLoop(this.THREE.LoopOnce, 1);
+            next.clampWhenFinished = true;
+        } else {
+            next.setLoop(this.THREE.LoopRepeat, Infinity);
+            next.clampWhenFinished = false;
+        }
         next.play();
 
-        if (previous && previous !== next && previous.isRunning()) {
+        if (previous && previous !== next) {
+            // crossFadeTo también apaga el clip anterior si ya estaba "clamped"/pausado
+            // (un clip LoopOnce terminado seguiría aportando peso y mezclaría poses).
             previous.crossFadeTo(next, 0.18, false);
-            next.play();
         } else {
             next.fadeIn(0.15);
         }
 
         this.currentClip = clipName;
+    }
+
+    /** ¿El modelo trae un clip real para este estado (sin contar el fallback a idle)? */
+    hasState(state) {
+        return this._resolveClipName(state) != null;
+    }
+
+    /** Duración en segundos del clip asociado al estado (0 si no existe). */
+    getStateDuration(state) {
+        const name = this._resolveClipName(state);
+        const action = name ? this.actions.get(name) : null;
+        return action?.getClip?.().duration ?? 0;
     }
 
     /**
@@ -528,6 +562,12 @@ export class Model3DManager {
                 ? raw.rotationY
                 : 0;
 
+        // 🧭 Orientación en MUNDO (según el movimiento real del personaje).
+        // No depende de la cámara: girar la cámara no gira al modelo.
+        if (Number.isFinite(character?.facingYaw)) {
+            return character.facingYaw + offset;
+        }
+
         const direction = character?.direction ?? "down";
 
         if (camera && this.THREE) {
@@ -571,11 +611,117 @@ export class Model3DManager {
      * @returns {number} radianes
      */
     resolveOriginalYaw(character) {
+        const offset = this._modelOffset(character);
+
+        // Si el personaje ya se movió (o se le ordenó mirar a un lado),
+        // conserva su último rumbo en mundo en lugar de volver al original.
+        if (Number.isFinite(character?.facingYaw)) {
+            return character.facingYaw + offset;
+        }
+
+        return offset;
+    }
+
+    /**
+     * Giro correctivo (`rotationY`) de la configuración del modelo.
+     * @param {any} character
+     * @returns {number}
+     */
+    _modelOffset(character) {
         const raw = character?.model3d;
 
         return raw && typeof raw === "object" && typeof raw.rotationY === "number"
             ? raw.rotationY
             : 0;
+    }
+
+    /**
+     * Actualiza `character.facingYaw` a partir del desplazamiento REAL del
+     * personaje entre dos llamadas. Funciona sin importar quién lo mueva
+     * (IA, escenas, scripts, followers), porque solo mira x/y.
+     *
+     * Convención: yaw = atan2(dx, dz), igual que el resto del motor
+     * (map.x -> world.x, map.y -> world.z).
+     *
+     * @param {any} character
+     * @param {number} [minStep]  Desplazamiento mínimo para considerarlo movimiento.
+     * @param {number} [maxJump]  Saltos mayores se tratan como teletransporte.
+     * @returns {boolean} true si se actualizó el rumbo
+     */
+    trackMovementFacing(character, minStep = 0.002, maxJump = 4) {
+        if (!character) return false;
+
+        const x = character.x ?? 0;
+        const y = character.y ?? 0;
+        const last = character._facePos;
+
+        if (!last) {
+            character._facePos = { x, y };
+            return false;
+        }
+
+        const dx = x - last.x;
+        const dy = y - last.y;
+        const dist = Math.hypot(dx, dy);
+
+        // Teletransporte / cambio de mapa: no cuenta como giro.
+        if (dist > maxJump) {
+            last.x = x;
+            last.y = y;
+            return false;
+        }
+
+        // Ignora micro-movimientos (evita temblor al estar quieto o rozar paredes).
+        if (dist < minStep) return false;
+
+        last.x = x;
+        last.y = y;
+        character.facingYaw = Math.atan2(dx, dy);
+        return true;
+    }
+
+    /**
+     * Fija el rumbo en MUNDO mirando hacia un punto del mapa.
+     * @param {any} character
+     * @param {number} tx
+     * @param {number} ty
+     */
+    faceToward(character, tx, ty) {
+        if (!character) return;
+        const dx = tx - (character.x ?? 0);
+        const dy = ty - (character.y ?? 0);
+        if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) return;
+        character.facingYaw = Math.atan2(dx, dy);
+    }
+
+    /**
+     * Fija el rumbo en MUNDO a partir de una dirección relativa a cámara
+     * ("up", "down_left"...). Se convierte UNA vez, con la cámara actual;
+     * después el modelo ya no depende de ella.
+     * @param {any} character
+     * @param {string} direction
+     * @param {any} [camera]
+     */
+    faceDirection(character, direction, camera) {
+        if (!character || !direction || !camera || !this.THREE) return;
+        try {
+            const a = CameraDirectionUtil.getWorldAdvance(this.THREE, camera, direction);
+            if (Math.abs(a.x) > 1e-6 || Math.abs(a.z) > 1e-6) {
+                character.facingYaw = Math.atan2(a.x, a.z);
+            }
+        } catch (error) {
+            /* sin cámara válida: se conserva el rumbo previo */
+        }
+    }
+
+    /**
+     * Olvida el rumbo (cambio de mapa, reinicio de NPC).
+     * @param {any} character
+     */
+    resetFacing(character) {
+        if (!character) return;
+        character.facingYaw = undefined;
+        character._facePos = undefined;
     }
 
     /**
@@ -587,7 +733,7 @@ export class Model3DManager {
      * @returns {number} radianes
      */
     resolveYawTowards(character, target) {
-        const offset = this.resolveOriginalYaw(character);
+        const offset = this._modelOffset(character);
 
         const x = character?.x ?? 0;
         const z = character?.y ?? 0;

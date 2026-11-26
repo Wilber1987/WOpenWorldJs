@@ -251,8 +251,9 @@ export class CharacterVisualManager {
     /**
      * Orientación del modelo 3D según el contexto de uso:
      *
-     * - `modelOrientation === "original"`: mantiene el giro de exportación.
-     *   Es el caso de los NPC en reposo (no siguen a la cámara).
+     * - `modelOrientation === "original"`: giro de exportación, o el último
+     *   rumbo en mundo si el personaje ya se movió (`facingYaw`).
+     *   Es el caso de los NPC (no siguen a la cámara).
      * - `modelOrientation = {x, y}`: mira hacia ese punto del mapa.
      *   Es el caso de un NPC interactuando con el jugador.
      * - Sin la opción: sigue la dirección relativa a la cámara
@@ -267,6 +268,9 @@ export class CharacterVisualManager {
     _resolveModelYaw(character, options = {}) {
         const target = options.modelOrientation;
         const manager = this.engine.renderer?.model3d;
+
+        // 🧭 Rumbo según el movimiento real (IA, escenas, scripts, followers).
+        manager?.trackMovementFacing?.(character);
 
         if (target === "original") {
             return manager?.resolveOriginalYaw
@@ -611,4 +615,4 @@ export class CharacterVisualManager {
         this.clear();
         this.group.removeFromParent();
     }
-}
+}

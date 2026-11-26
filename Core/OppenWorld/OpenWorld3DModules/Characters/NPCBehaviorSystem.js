@@ -198,7 +198,7 @@ export class NPCBehaviorSystem {
 
         switch (node.type) {
             case "wait":
-                return this._leafWait(npc, dt, node, st);
+                return this._leafWait(npc, dt, node, st, engine);
 
             case "goto":
                 if (st.tx === undefined) {
@@ -219,7 +219,7 @@ export class NPCBehaviorSystem {
                 return this._leafSay(npc, dt, node, st);
 
             case "face":
-                npc.direction = node.direction ?? npc.direction;
+                this._face(npc, node.direction, engine);
                 npc.state = "idle";
                 return true;
 
@@ -234,10 +234,10 @@ export class NPCBehaviorSystem {
     }
 
     // ── wait: descanso puro ──
-    static _leafWait(npc, dt, node, st) {
+    static _leafWait(npc, dt, node, st, engine) {
         st.t ??= node.seconds ?? 2;
         npc.state = node.anim ?? "idle";
-        if (node.direction) npc.direction = node.direction;
+        if (node.direction) this._face(npc, node.direction, engine);
         if (!Number.isFinite(st.t)) return false;
         st.t -= dt;
         return st.t <= 0;
@@ -262,7 +262,7 @@ export class NPCBehaviorSystem {
         if (st.phase === "pause") {
             st.t -= dt;
             npc.state = "idle";
-            if (node.pauseDirection) npc.direction = node.pauseDirection;
+            if (node.pauseDirection) this._face(npc, node.pauseDirection, engine);
             if (st.t <= 0) st.phase = "move";
             return false;
         }
@@ -360,6 +360,8 @@ export class NPCBehaviorSystem {
             npc.direction = this._dirFromVector(
                 player.x - npc.x, player.y - npc.y, npc.direction, engine
             );
+            // Modelo 3D: mirar al jugador en mundo.
+            engine?.renderer?.model3d?.faceToward?.(npc, player.x, player.y);
         }
 
         return false;
@@ -512,6 +514,18 @@ export class NPCBehaviorSystem {
             engine?.view?.Config?.isFullPerspective ?? false
         );
        
+    }
+
+    /**
+     * Fija la dirección del NPC: relativa a cámara para sprites y,
+     * además, rumbo en mundo para modelos 3D.
+     */
+    static _face(npc, direction, engine) {
+        if (!direction) return;
+        npc.direction = direction;
+        engine?.renderer?.model3d?.faceDirection?.(
+            npc, direction, engine.renderer.camera
+        );
     }
 
     static _rand(min, max) { return min + Math.random() * (max - min); }

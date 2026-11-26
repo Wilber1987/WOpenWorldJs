@@ -34,6 +34,9 @@ export class NPCController {
                 npc.y = mapData.posY ?? npc.y;
             }
 
+            // Rumbo 3D limpio al entrar al mapa (vuelve a la orientación original).
+            this.module.engine.renderer?.model3d?.resetFacing?.(npc);
+
             npc.state = npc.state ?? "idle";
             npc.direction =
                 mapData?.direction ??
@@ -190,4 +193,4 @@ export class NPCController {
         this.adapters.clear();
         this.map = null;
     }
-}
+}

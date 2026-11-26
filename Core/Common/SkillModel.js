@@ -13,9 +13,14 @@ export const ElementsType = {
     DARK: "dark",
 }
 
+/**
+ * MELE / LONG_RANGE: atacan SOLO a enemigos.
+ * SUPPORT: afecta SOLO a aliados (incluido el que la usa).
+ */
 export const SkillsType = {
     MELE: "MELE",
-    LONG_RANGE: "LONG_RANGE"
+    LONG_RANGE: "LONG_RANGE",
+    SUPPORT: "SUPPORT"
 }
 
 export class SkillModel {
@@ -29,13 +34,20 @@ export class SkillModel {
         /**@type {String} */
         this.icon = `./Media/assets/sprites/skills/${props.icon ?? "basic_attack"}.png`;
         this.actualCooldown = 0;
-        this.cooldown = this.cooldown ?? 0;
-        /**@type {Function} */
-        this.calculateDamage = props.calculateDamage ?? this.basicSkill();
-        /**@type {Number} */
+        // FIX: antes `this.cooldown ?? 0` (siempre 0): ignoraba props.cooldown.
+        this.cooldown = props.cooldown ?? 0;
+
+        /**
+         * Objetivos que hay que marcar. Si hay menos combatientes válidos, basta con marcarlos todos
+         * (75 con 2 enemigos = 2). `-1` = habilidad en ÁREA: se señala a uno y afecta a todos.
+         * @type {Number}
+         */
         this.numberTargets = props.numberTargets ?? 1;
         /**@type {HTMLImageElement[]} */
         this.spriteSkillAnimation = props.spriteSkillAnimation ?? [];
+        /**@type {String} */
+        // FIX: antes fijo a "attack"; ahora se puede indicar (p. ej. "cast" para curas).
+        this.Animation3DName = props.Animation3DName ?? "attack";
         /**@type {String} */
         this.description = props.description ?? "Ataque";
         // 🔥 Auto-registro UNA VEZ por tipo de clase
@@ -54,13 +66,23 @@ export class SkillModel {
          */
         this.element = props.element ?? ElementsType.LIGHT;
         /**
-         * @type {number}
-         */
-        this.level = props.level ?? 1;
-        /**
          * @type {string}
          */
         this.skillType = props.skillType ?? SkillsType.MELE;
+
+        if (this.skillType == SkillsType.SUPPORT) {
+            // El combate llama a SupportSkill(...objetivos) una sola vez con todos los aliados elegidos.
+            this.SupportSkill = (/** @type {CharacterModel[]} */ ...targets) => {
+                targets.forEach(target => {
+                    if (props.SupportSkill) {
+                        props.SupportSkill(target);
+                    }
+                });
+            }
+        } else {
+            /**@type {Function} */
+            this.calculateDamage = props.calculateDamage ?? this.basicSkill();
+        }
         /**
          * @type {number|undefined}
          */
@@ -71,11 +93,21 @@ export class SkillModel {
         this.animationPauseEnd = props.animationPauseEnd;
     }
 
+    get isSupport() {
+        return this.skillType == SkillsType.SUPPORT;
+    }
+
     excute(
         /** @type {CharacterModel} */ user,
         /** @type {CharacterModel} */ target) {
         if (this.actualCooldown == 0) {
             this.actualCooldown = this.cooldown;
+            // FIX: una SUPPORT no tiene calculateDamage (lanzaba TypeError). No hace daño: aplica su efecto.
+            if (this.isSupport) {
+                // @ts-ignore
+                this.SupportSkill(target);
+                return 0;
+            }
             return this.calculateDamage(user, target);
         } else {
             return undefined;
