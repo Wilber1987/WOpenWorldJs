@@ -41,34 +41,30 @@ export class WorldObject {
         );
     }
 
-    /**
-    * Elimina la representación visual.
-    */
-    destroy() {
-        if (this._smokeRAF) cancelAnimationFrame(this._smokeRAF);
-        if (this._smoke) {
-            this._smoke.tex.dispose();
-            this._smoke = null;
-        }
-
-        if (this.visual) {
-            this.visual.removeFromParent();
-            this.visual.traverse(child => {
-                if (child.isMesh || child.isSprite) {
-                    child.geometry?.dispose();
-                    const mats = Array.isArray(child.material) ? child.material : [child.material];
-                    mats.forEach(m => {
-                        if (m.map) m.map.dispose();
-                        m.dispose();
-                    });
-                }
-            });
-            this.visual = null;
-        }
-
-        this.rendered = false;
-        this.engine = null;
+    /** Huella rotada (AABB en mundo). El pivote es siempre el centro real: (x + w/2, y + h/2). */
+    getBounds() {
+        const r = this.rotation ?? 0, c = Math.abs(Math.cos(r)), s = Math.abs(Math.sin(r));
+        const hw = (this.w * c + this.h * s) / 2, hh = (this.w * s + this.h * c) / 2;
+        return { minX: this.centerX - hw, maxX: this.centerX + hw, minY: this.centerY - hh, maxY: this.centerY + hh };
     }
+    /**
+     * Coloca y rota el visual alrededor del centro de la huella.
+     * origin "center": el grupo está construido centrado en su origen (lo más común).
+     * origin "corner": el grupo está construido desde su esquina (hijos en 0..w, 0..h).
+     */
+    _applyTransform(group, origin = "center") {
+        const th = this.rotation ?? 0, cx = this.centerX, cz = this.centerY;
+        group.rotation.y = th;
+        if (origin === "corner") {
+            const lx = this.w / 2, lz = this.h / 2, c = Math.cos(th), s = Math.sin(th);
+            group.position.x = cx - (lx * c + lz * s);
+            group.position.z = cz - (-lx * s + lz * c);
+        } else {
+            group.position.x = cx;
+            group.position.z = cz;
+        }
+    }
+
     AsingProps(visual, engine, isRendered) {
         this.visual = visual;
         this.engine = engine;
@@ -76,26 +72,17 @@ export class WorldObject {
     }
     occupies(tx, ty) {
         if (!this.blocksMovement) return false;
-
-        const tilesWidth = Math.ceil(this.w);
-        const tilesHeight = Math.ceil(this.h);
-
-        const occupiedMinX = Math.floor(this.x);
-        const occupiedMaxX = occupiedMinX + tilesWidth - 1;
-
-        const occupiedMinY = Math.floor(this.y);
-        const occupiedMaxY = occupiedMinY + tilesHeight - 1;
-
-        return (
-            tx >= occupiedMinX &&
-            tx <= occupiedMaxX &&
-            ty >= occupiedMinY &&
-            ty <= occupiedMaxY
-        );
-    }
-
-    getInteractionHint() {
-        return (this.isNear && this.action) ? (this.interactionLabel ?? this.name) : null;
+        const rot = this.rotation ?? 0;
+        let minX, maxX, minY, maxY;
+        if (Math.abs(Math.sin(rot)) < 1e-6) {            // 0 / 180°: comportamiento original
+            minX = Math.floor(this.x); maxX = minX + Math.ceil(this.w) - 1;
+            minY = Math.floor(this.y); maxY = minY + Math.ceil(this.h) - 1;
+        } else {                                         // girado: usa la huella rotada
+            const b = this.getBounds();
+            minX = Math.floor(b.minX + 1e-6); maxX = Math.ceil(b.maxX - 1e-6) - 1;
+            minY = Math.floor(b.minY + 1e-6); maxY = Math.ceil(b.maxY - 1e-6) - 1;
+        }
+        return tx >= minX && tx <= maxX && ty >= minY && ty <= maxY;
     }
 
     update(engine, delta = 0.016) {
@@ -190,19 +177,12 @@ export class WorldObject {
                 this._indicator.userData.baseY + Math.sin(t * 3) * 0.05;
         }
     }
-    _getPlayerPosition(engine) {
-        const c = [
-            engine.player?.position, engine.character?.position,
-            engine.playerController?.position, engine.getPlayer?.()?.position,
-            engine.player?.visual?.position, engine.character?.visual?.position
-        ];
-        return c.find(p => p && typeof p.x === "number") ?? null;
-    }
     /** Distancia horizontal del jugador al borde de la huella (no al centro). */
     _distanceToFootprint(p) {
-        const dx = Math.max(this.x - p.x, 0, p.x - (this.x + this.w));
-        const dz = Math.max(this.y - p.z, 0, p.z - (this.y + this.h));
-        return Math.hypot(dx, dz);
+        const th = this.rotation ?? 0, c = Math.cos(th), s = Math.sin(th);
+        const dx = p.x - this.centerX, dz = p.z - this.centerY;
+        const lx = dx * c - dz * s, lz = dx * s + dz * c;      // inversa de rotation.y
+        return Math.hypot(Math.max(Math.abs(lx) - this.w / 2, 0), Math.max(Math.abs(lz) - this.h / 2, 0));
     }
     checkProximity(worldPos) {
         this.interactionDistance = this._distanceToFootprint(worldPos);
@@ -276,13 +256,6 @@ export class WorldObject {
     /** Punto de anclaje para medir proximidad (centro del footprint). */
     getInteractionAnchor() {
         return { x: this.centerX, z: this.centerY };
-    }
-
-    /** Distancia horizontal del jugador al borde del footprint. */
-    _distanceToFootprint(p) {
-        const dx = Math.max(this.x - p.x, 0, p.x - (this.x + this.w));
-        const dz = Math.max(this.y - p.z, 0, p.z - (this.y + this.h));
-        return Math.hypot(dx, dz);
     }
 
     /** Distancia al ancla (centro), útil para objetos sin footprint claro. */

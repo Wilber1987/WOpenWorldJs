@@ -288,12 +288,8 @@ export class PavedStreet extends WorldObject {
         }
 
         // --- POSICIÓN FINAL Y ROTACIÓN ---
-        group.position.set(
-            this.x + this.width / 2,
-            0,
-            this.y + this.depth / 2
-        );
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+        this._applyTransform(group);          // pivote = centro real de la huella
 
         engine.renderer.scene.add(group);
         engine.renderer.registerWalkable?.(group);
@@ -324,20 +320,20 @@ export class GrassPatch extends WorldObject {
 
         this.width = width;
         this.depth = depth;
-        
+
         // Configuración HD
         this.density = options.density ?? 300; // Hojas por unidad cuadrada
         this.maxHeight = options.maxHeight ?? 0.6;
         this.minHeight = options.minHeight ?? 0.2;
-        
+
         // Colores
         this.baseColorHex = options.baseColor ?? 0x2d4c1e; // Verde oscuro (sombra)
         this.tipColorHex = options.tipColor ?? 0x6b9e4d;   // Verde claro (sol)
-        
+
         // Viento
         this.windStrength = options.windStrength ?? 0.15;
         this.swaySpeed = options.swaySpeed ?? 1.5;
-        
+
         this._animRAF = null;
     }
 
@@ -362,7 +358,7 @@ export class GrassPatch extends WorldObject {
             ctx.fillStyle = `rgba(${g + 20},${g + 40},${g},${Math.random() * 0.5})`;
             ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
         }
-        
+
         // Parches de hierba más clara
         for (let i = 0; i < 30; i++) {
             const x = Math.random() * size;
@@ -390,7 +386,7 @@ export class GrassPatch extends WorldObject {
         const geo = new THREE.PlaneGeometry(0.12, 1.0, 1, 5);
         const pos = geo.attributes.position;
         const colors = [];
-        
+
         const baseColor = new THREE.Color(this.baseColorHex);
         const tipColor = new THREE.Color(this.tipColorHex);
         const tempColor = new THREE.Color();
@@ -398,20 +394,20 @@ export class GrassPatch extends WorldObject {
         for (let i = 0; i < pos.count; i++) {
             const y = pos.getY(i);
             const normalizedY = y + 0.5; // 0 en la base, 1 en la punta
-            
+
             // 1. Estrechar hacia la punta (Taper)
-            const taper = Math.pow(1.0 - normalizedY, 1.5); 
+            const taper = Math.pow(1.0 - normalizedY, 1.5);
             pos.setX(i, pos.getX(i) * taper);
-            
+
             // 2. Curvar hacia adelante (Bend)
             pos.setZ(i, normalizedY * normalizedY * 0.3 + Math.sin(normalizedY * Math.PI) * 0.05);
-            
+
             // 3. Gradiente de color (Vertex Colors)
             tempColor.copy(baseColor).lerp(tipColor, normalizedY);
             const variation = (Math.random() - 0.5) * 0.05;
             colors.push(tempColor.r + variation, tempColor.g + variation, tempColor.b + variation * 0.5);
         }
-        
+
         geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
         pos.needsUpdate = true;
         geo.computeVertexNormals();
@@ -446,7 +442,7 @@ export class GrassPatch extends WorldObject {
             side: THREE.DoubleSide,
             roughness: 0.8,
             metalness: 0.0,
-            defines: { USE_UV: '' } 
+            defines: { USE_UV: '' }
         });
 
         // INYECCIÓN DE SHADER PARA VIENTO (WIND SWAY)
@@ -454,7 +450,7 @@ export class GrassPatch extends WorldObject {
             shader.uniforms.time = { value: 0 };
             shader.uniforms.windStrength = { value: this.windStrength };
             shader.uniforms.swaySpeed = { value: this.swaySpeed };
-            
+
             shader.vertexShader = `
                 uniform float time;
                 uniform float windStrength;
@@ -496,7 +492,7 @@ export class GrassPatch extends WorldObject {
 
             dummy.rotation.y = Math.random() * Math.PI * 2;
             dummy.rotation.x = (Math.random() - 0.5) * 0.2; // Inclinación aleatoria
-            
+
             const heightScale = this.minHeight + Math.random() * (this.maxHeight - this.minHeight);
             const widthScale = 0.7 + Math.random() * 0.6;
             dummy.scale.set(widthScale, heightScale, widthScale);
@@ -513,10 +509,10 @@ export class GrassPatch extends WorldObject {
         //     const flowerGeo = new THREE.SphereGeometry(0.04, 6, 4);
         //     const flowerMat = new THREE.MeshStandardMaterial({ roughness: 0.6 });
         //     const flowerMesh = new THREE.InstancedMesh(flowerGeo, flowerMat, flowerCount);
-            
+
         //     const color = new THREE.Color();
         //     const flowerColors = [0xffffff, 0xffe600, 0xd94060, 0xe6a840, 0xc060d0];
-            
+
         //     for (let i = 0; i < flowerCount; i++) {
         //         dummy.position.x = (Math.random() - 0.5) * this.width;
         //         dummy.position.z = (Math.random() - 0.5) * this.depth;
@@ -525,7 +521,7 @@ export class GrassPatch extends WorldObject {
         //         dummy.rotation.set(0, 0, 0);
         //         dummy.updateMatrix();
         //         flowerMesh.setMatrixAt(i, dummy.matrix);
-                
+
         //         color.setHex(flowerColors[Math.floor(Math.random() * flowerColors.length)]);
         //         flowerMesh.setColorAt(i, color);
         //     }
@@ -603,11 +599,11 @@ export class DirtPath extends WorldObject {
             const r = Math.random() * 2.5;
             const lightness = Math.random();
             const alpha = 0.1 + Math.random() * 0.25;
-            
-            ctx.fillStyle = lightness > 0.6 
+
+            ctx.fillStyle = lightness > 0.6
                 ? `rgba(230, 210, 180, ${alpha})` // Zonas secas/claras
                 : `rgba(40, 25, 15, ${alpha})`;   // Zonas húmedas/oscuras
-            
+
             ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
         }
 
@@ -648,14 +644,14 @@ export class DirtPath extends WorldObject {
             roughness: 1.0,
             metalness: 0.0,
             transparent: true, // Necesario para el fade de bordes
-            alphaTest: 0.01,  defines: { USE_UV: '' } 
+            alphaTest: 0.01, defines: { USE_UV: '' }
         });
 
         // SHADER PARA DESVANECER BORDES (Edge Fade)
         dirtMat.onBeforeCompile = (shader) => {
             shader.fragmentShader = shader.fragmentShader.replace(
                 '#include <dithering_fragment>',
-                    `#include <dithering_fragment>
+                `#include <dithering_fragment>
                     
                     // Suavizar los bordes laterales (vUv.x) para fundirse con el césped
                     float edgeFade = smoothstep(0.0, 0.15, vUv.x) * smoothstep(1.0, 0.85, vUv.x);
@@ -675,14 +671,14 @@ export class DirtPath extends WorldObject {
         const stoneCount = Math.floor(this.width * this.depth * this.stoneDensity);
         if (stoneCount > 0) {
             const stoneGeo = new THREE.DodecahedronGeometry(0.06, 0);
-            const stoneMat = new THREE.MeshStandardMaterial({ color: 0x7a7570, roughness: 1.0,  defines: { USE_UV: '' }  });
+            const stoneMat = new THREE.MeshStandardMaterial({ color: 0x7a7570, roughness: 1.0, defines: { USE_UV: '' } });
             const stonesMesh = new THREE.InstancedMesh(stoneGeo, stoneMat, stoneCount);
             stonesMesh.receiveShadow = true;
             stonesMesh.castShadow = true;
 
             const dummy = new THREE.Object3D();
             const color = new THREE.Color();
-            
+
             for (let i = 0; i < stoneCount; i++) {
                 // Distribuir evitando los bordes extremos para que no floten en el vacío
                 dummy.position.x = (Math.random() - 0.5) * (this.width * 0.8);
