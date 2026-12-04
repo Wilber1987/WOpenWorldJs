@@ -247,6 +247,69 @@
             margin-top: 8px
         }
 
+        #props {
+            display: flex;
+            flex-direction: column;
+            padding: 0;
+            overflow: hidden
+        }
+
+        #layers {
+            flex: 0 0 40%;
+            overflow: auto;
+            padding: 8px;
+            border-bottom: 1px solid var(--bd)
+        }
+
+        #pp {
+            flex: 1;
+            min-height: 0;
+            overflow: auto;
+            padding: 8px
+        }
+
+        .ly {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 4px;
+            border: 1px solid transparent;
+            border-radius: 5px;
+            cursor: pointer
+        }
+
+        .ly:hover {
+            border-color: var(--ac)
+        }
+
+        .ly.act {
+            background: var(--ac);
+            color: #fff
+        }
+
+        .ly.hid {
+            opacity: .45
+        }
+
+        .ly .nm {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap
+        }
+
+        .ly button {
+            padding: 0 5px;
+            line-height: 18px;
+            font-size: 11px
+        }
+
+        button:disabled {
+            opacity: .4;
+            cursor: default
+        }
+
         @media(max-width:800px) {
             main {
                 grid-template-columns: 1fr;
@@ -280,6 +343,7 @@
                 <option selected>0.5</option>
                 <option>1</option>
             </select></label>
+        <button id="undo" title="Deshacer (Ctrl+Z)">↶</button><button id="redo" title="Rehacer (Ctrl+Y)">↷</button>
         <button id="saveP">Guardar .json</button><button id="loadP">Abrir .json</button>
         <button id="exp" class="pri">Generar código</button>
         <input id="file" type="file" accept=".json" hidden>
@@ -295,7 +359,10 @@
                 vista si pulsas en vacío. Rueda: zoom.</div>
         </aside>
         <div id="cvw"><canvas id="cv"></canvas></div>
-        <aside id="props"></aside>
+        <aside id="props">
+            <div id="layers"></div>
+            <div id="pp"></div>
+        </aside>
     </main>
     <div id="dlg">
         <div>
@@ -311,15 +378,15 @@
         const CAT = [
             ["Estructuras", "Structures/House.js", [
                 "House,8,8,#c9a27a;width,Structures/ModernHouse.js:n:8;depth:n:8;height:n:7;wallsColor:c:#d8c3a5;roofColor:c:#713c32;doorColor:c:#593b2b;smoke:b:0;name:s:",
-                
-                
+
+
                 "HouseGLB1,8,8,#c9a27a;width,Structures/HouseResource.js:n:8;depth:n:8;height:n:7;wallsColor:c:#d8c3a5;roofColor:c:#713c32;doorColor:c:#593b2b;smoke:b:0;name:s:",
                 "HouseGLB2,8,8,#c9a27a;width,Structures/HouseResource.js:n:8;depth:n:8;height:n:7;wallsColor:c:#d8c3a5;roofColor:c:#713c32;doorColor:c:#593b2b;smoke:b:0;name:s:",
                 "HouseGLB3,8,8,#c9a27a;width,Structures/HouseResource.js:n:8;depth:n:8;height:n:7;wallsColor:c:#d8c3a5;roofColor:c:#713c32;doorColor:c:#593b2b;smoke:b:0;name:s:",
                 "MineGLB,8,8,#c9a27a;width,Structures/HouseResource.js:n:8;depth:n:8;height:n:7;wallsColor:c:#d8c3a5;roofColor:c:#713c32;doorColor:c:#593b2b;smoke:b:0;name:s:",
                 "TesureChestGLB,8,8,#c9a27a;width,Structures/HouseResource.js:n:8;depth:n:8;height:n:7;wallsColor:c:#d8c3a5;roofColor:c:#713c32;doorColor:c:#593b2b;smoke:b:0;name:s:",
-                
-                
+
+
                 "ModernHouse,10,10,#cfcfcf,Structures/ModernHouse.js;width:n:10;depth:n:10;height:n:4.8;wallsColor:c:#d8c3a5;roofColor:c:#713c32;name:s:",
                 "ModernVilla,14,12,#f5f4f0,Structures/ModernVilla.js;wallsColor:c:#f5f4f0;height:n:12;concreteColor:c:#b7b0a6;accentColor:c:#b0245e;interactionKey:s:E",
                 "Box,1.5,1.5,#6688aa,Structures/Box.js;width:n:1.5;height:n:1.5;depth:n:1.5;color:c:#6688aa"]],
@@ -372,8 +439,35 @@
         if (typeof S.group != "string") S.group = "";
         if (!S.maps.length) S.maps.push(newMap("Estructuras"));
         uid = 1 + Math.max(0, ...S.maps.flatMap(m => m.objs.map(o => o.id)));
-        const M = () => S.maps[S.cur], O = () => M().objs.find(o => o.id === S.sel);
-        const save = () => { try { localStorage.setItem("mapEditor", JSON.stringify(S)) } catch (e) { } };
+        const M = () => S.maps[S.cur], O = () => S.sels.length === 1 ? M().objs.find(o => o.id === S.sels[0]) : null;
+        const isSel = id => S.sels.includes(id), selObjs = () => M().objs.filter(o => isSel(o.id));
+        let HL = null, spaceDown = false;
+
+        /* ---- historial (deshacer / rehacer) ---- */
+        const snapJ = () => JSON.stringify({ maps: S.maps, group: S.group });
+        let hist = [snapJ()], hi = 0, lastT = 0, lastM = false;
+        function updUndo() { if ($("undo")) { $("undo").disabled = hi <= 0; $("redo").disabled = hi >= hist.length - 1 } }
+        function commit(merge) {
+            const s = snapJ(); if (s === hist[hi]) return;
+            const now = Date.now();
+            if (merge && lastM && hi > 0 && now - lastT < 800) hist[hi] = s;   // agrupa ediciones seguidas (teclear, spinner)
+            else { hist.length = hi + 1; hist.push(s); hi++; if (hist.length > 200) { hist.shift(); hi-- } }
+            lastT = now; lastM = !!merge; updUndo();
+        }
+        function restore() {
+            const j = JSON.parse(hist[hi]); S.maps = j.maps; S.group = j.group;
+            if (S.cur >= S.maps.length) S.cur = S.maps.length - 1;
+            const ids = new Set(M().objs.map(o => o.id)); S.sels = S.sels.filter(id => ids.has(id));
+            uid = Math.max(uid, 1 + Math.max(0, ...S.maps.flatMap(m => m.objs.map(o => o.id))));
+            lastM = false; save(); buildTop(); buildProps(); updUndo(); draw();
+        }
+        const undo = () => { if (drag) return; if (hi > 0) { hi--; restore() } };
+        const redo = () => { if (drag) return; if (hi < hist.length - 1) { hi++; restore() } };
+        const save = (merge) => { commit(merge); try { localStorage.setItem("mapEditor", JSON.stringify(S)) } catch (e) { } };
+
+
+
+        //const save = () => { try { localStorage.setItem("mapEditor", JSON.stringify(S)) } catch (e) { } };
         const rnd = n => +(+n).toFixed(2), sn = v => S.snap > 0 ? Math.round(v / S.snap) * S.snap : v;
         const cleanName = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/[^\w]+/g, "_").replace(/^_+|_+$/g, "");
         /* Con grupo: los mapas se llaman grupo_m1, grupo_m2, … */
@@ -499,9 +593,49 @@
         $("tool0").onclick = () => setTool(null);
 
         /* ---------- propiedades ---------- */
+
+        function buildLayers() {
+            const el = $("layers"), objs = M().objs, st = el.scrollTop; HL = null; el.innerHTML = "";
+            const t = document.createElement("h4"); t.style.margin = "0 0 4px"; t.textContent = `Capas (${objs.length}) · arriba = encima`; el.appendChild(t);
+            let firstSel = null;
+            for (let i = objs.length - 1; i >= 0; i--) {
+                const o = objs[i], r = document.createElement("div");
+                r.className = "ly" + (isSel(o.id) ? " act" : "") + (o.hid ? " hid" : "");
+                r.appendChild(iconEl(o.type));
+                const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = o.type + (o.p.name ? " · " + o.p.name : ""); r.appendChild(nm);
+                const mkb = (txt, title, fn) => { const b = document.createElement("button"); b.textContent = txt; b.title = title; b.onclick = e => { e.stopPropagation(); fn() }; r.appendChild(b) };
+                mkb(o.hid ? "○" : "●", "Mostrar / ocultar en el editor", () => { o.hid = !o.hid; if (o.hid) S.sels = S.sels.filter(x => x !== o.id); changed(true) });
+                mkb("▲", "Subir (dibujar encima)", () => mv(i, 1));
+                mkb("▼", "Bajar", () => mv(i, -1));
+                r.onclick = e => {
+                    if (o.hid) return;
+                    if (e.shiftKey || e.ctrlKey || e.metaKey) S.sels = isSel(o.id) ? S.sels.filter(x => x !== o.id) : [...S.sels, o.id];
+                    else S.sels = [o.id];
+                    buildProps(); draw();
+                };
+                r.onmouseenter = () => { HL = o.id; draw() };
+                r.onmouseleave = () => { HL = null; draw() };
+                if (isSel(o.id) && !firstSel) firstSel = r;
+                el.appendChild(r);
+            }
+            el.scrollTop = st; if (firstSel) firstSel.scrollIntoView({ block: "nearest" });
+        }
+        const mv = (i, d) => { const a = M().objs, j = i + d; if (j < 0 || j >= a.length) return;[a[i], a[j]] = [a[j], a[i]]; changed(true) };
+
+        function syncProps() {
+            const o = O(); if (!o) return; const set = (id, v) => { const i = $(id); if (i) i.value = v };
+            set("px", rnd(o.x)); set("py", rnd(o.y)); set("pr", o.rot);
+            document.querySelectorAll("#pp [data-k]").forEach(i => { const v = o.p[i.dataset.k]; if (i.type == "checkbox") i.checked = !!v; else i.value = v })
+        }
         function buildProps() {
-            const o = O(), el = $("props"); if (!o) { el.innerHTML = '<div class="hint">Selecciona un objeto en el mapa.<br><br>Clic izq.: colocar (con elemento activo) o seleccionar · Clic der.: mover / escalar / rotar con los tiradores, o desplazar la vista · Rueda: zoom · Supr: borrar · Ctrl+D: duplicar · Flechas: mover · R: rotar 90°</div>'; return }
-            const d = D[o.type]; let h = `<b>${o.type}</b><span style="color:var(--mu)"> · ${d.cat}</span><h4>Transformación</h4>
+            buildLayers();
+            const sl = selObjs(), el = $("pp");
+            if (!sl.length) { el.innerHTML = '<div class="hint">Selecciona un objeto en el mapa o en la lista de capas.<br><br>Clic izq.: seleccionar / mover · arrastrar en vacío: recuadro de selección · Shift/Ctrl: añadir o quitar · Clic der.: colocar elemento activo · Der./central/Espacio+arrastrar: desplazar vista · Rueda: zoom · Ctrl+Z / Ctrl+Y: deshacer / rehacer · Ctrl+A: todo · Supr: borrar · Ctrl+D: duplicar · Flechas: mover · R: rotar 90°</div>'; return }
+            if (sl.length > 1) {
+                el.innerHTML = `<b>${sl.length} objetos seleccionados</b><div class="hint">Arrastra uno para mover todos · Flechas: mover · R: girar 90° cada uno · Ctrl+D: duplicar · Supr: borrar</div><div class="row"><button id="dup">Duplicar</button><button id="del">Eliminar</button></div>`;
+                $("dup").onclick = dupSel; $("del").onclick = delSel; return
+            }
+            const o = sl[0], d = D[o.type]; let h = `<b>${o.type}</b><span style="color:var(--mu)"> · ${d.cat}</span><h4>Transformación</h4>
 <div class="row"><label>X</label><input type="number" step="0.5" id="px" value="${rnd(o.x)}"></div>
 <div class="row"><label>Y</label><input type="number" step="0.5" id="py" value="${rnd(o.y)}"></div>
 <div class="row"><label>Rotación °</label><input type="number" step="15" id="pr" value="${o.rot}"></div><h4>Propiedades</h4>`;
@@ -519,11 +653,17 @@
             const num = (id, fn) => $(id).oninput = e => { fn(+e.target.value || 0); changed(false) };
             num("px", v => o.x = v); num("py", v => o.y = v); num("pr", v => o.rot = v);
             el.querySelectorAll("[data-k]").forEach(i => i.oninput = () => { const p = d.props.find(p => p.k == i.dataset.k); o.p[p.k] = p.t == "n" ? +i.value || 0 : p.t == "b" ? i.checked : i.value; changed(false) });
-            $("pe").oninput = e => { o.extra = e.target.value; save() };
+            $("pe").oninput = e => { o.extra = e.target.value; save(true) };
             $("dup").onclick = dupSel; $("del").onclick = delSel
         }
-        function dupSel() { const o = O(); if (!o) return; const n = JSON.parse(JSON.stringify(o)); n.id = uid++; n.x += 1; n.y += 1; M().objs.push(n); S.sel = n.id; changed(true) }
-        function delSel() { const m = M(); m.objs = m.objs.filter(o => o.id !== S.sel); S.sel = null; changed(true) }
+        function dupSel() {
+            const sl = selObjs(); if (!sl.length) return; const ids = [];
+            sl.forEach(o => { const n = JSON.parse(JSON.stringify(o)); n.id = uid++; n.x += 1; n.y += 1; M().objs.push(n); ids.push(n.id) });
+            S.sels = ids; changed(true)
+        }
+        function delSel() { if (!S.sels.length) return; const m = M(); m.objs = m.objs.filter(o => !isSel(o.id)); S.sels = []; changed(true) }
+
+
 
         /* ---------- cabecera / mapas ---------- */
         function buildTop() {
@@ -549,44 +689,18 @@
 
         const canSize = o => ["width", "depth", "length", "size", "radius"].some(k => k in o.p);
         function setSize(o, w, d) { const p = o.p; if ("width" in p) p.width = rnd(w); else if ("length" in p) p.length = rnd(w); else if ("size" in p) p.size = rnd(Math.max(w, d)); else if ("radius" in p) p.radius = rnd(Math.max(w, d) / 2); if ("depth" in p) p.depth = rnd(d) }
+        const ctr = (o, f = fp(o)) => S.anchor === "corner" ? { x: o.x + f.w / 2, y: o.y + f.d / 2 } : { x: o.x, y: o.y };
         function handles(o) {
-            const f = fp(o);
-            const corner = S.anchor === "corner";
-
-            const px = o.x + (corner ? f.w / 2 : 0);
-            const py = o.y + (corner ? f.d / 2 : 0);
-
-            const r = o.rot * Math.PI / 180;
-            const c = Math.cos(r), s = Math.sin(r);
-
-            const P = (lx, ly) => ({
-                x: px + lx * c - ly * s,
-                y: py + lx * s + ly * c
-            });
-
+            const f = fp(o), c = ctr(o, f), r = o.rot * Math.PI / 180, cs = Math.cos(r), sr = Math.sin(r);
+            const P = (lx, ly) => ({ x: c.x + lx * cs - ly * sr, y: c.y + lx * sr + ly * cs });
             const hs = [];
-
-            if (canSize(o)) {
-                for (const sx of [-1, 0, 1]) {
-                    for (const sy of [-1, 0, 1]) {
-                        if (!sx && !sy) continue;
-                        hs.push({
-                            k: "s", sx, sy,
-                            ...P(sx * f.w / 2, sy * f.d / 2)
-                        });
-                    }
-                }
-            }
-
-            hs.push({
-                k: "r",
-                ...P(0, -f.d / 2 - 28 / V.z)
-            });
-
+            if (canSize(o)) for (const sx of [-1, 0, 1]) for (const sy of [-1, 0, 1]) { if (!sx && !sy) continue; hs.push({ k: "s", sx, sy, ...P(sx * f.w / 2, sy * f.d / 2) }) }
+            hs.push({ k: "r", ...P(0, -f.d / 2 - 28 / V.z) });
             return hs;
         }
 
         function drawObj(o, al) {
+            if (o.hid) return;
             const f = fp(o);
             const corner = S.anchor === "corner";
 
@@ -597,7 +711,7 @@
 
             const ax = corner ? -f.w / 2 : 0;
             const ay = corner ? -f.d / 2 : 0;
-            const sel = o.id === S.sel;
+            const msel = S.sels.includes(o.id), sel = msel && S.sels.length === 1, hl = o.id === HL;
 
             ctx.save();
             ctx.translate(px, py);
@@ -612,7 +726,7 @@
 
             ctx.globalAlpha = 1;
 
-            ctx.strokeStyle = sel ? "#fff" : "#0008";
+            ctx.strokeStyle = hl ? "#ff9800" : msel ? "#ffd23f" : "#0008";
             ctx.lineWidth = (sel ? 2.5 : 1) / V.z;
             ctx.strokeRect(-f.w / 2, -f.d / 2, f.w, f.d);
 
@@ -632,7 +746,7 @@
             if (V.z > 6) {
                 ctx.fillStyle = "#000";
                 ctx.strokeStyle = "#fff9";
-                ctx.lineWidth = 2.5 / V.z;
+                ctx.lineWidth = (hl ? 3 : msel ? 2.5 : 1) / V.z;
                 ctx.font = `${11 / V.z}px sans-serif`;
                 ctx.strokeText(o.type, -f.w / 2 + .1, -f.d / 2 + 12 / V.z);
                 ctx.fillText(o.type, -f.w / 2 + .1, -f.d / 2 + 12 / V.z);
@@ -656,104 +770,71 @@
             for (let i = 0; i <= m.size; i++) { if (i % 10 && V.z < 8) continue; ctx.strokeStyle = i % 10 ? "#ffffff18" : "#ffffff40"; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, m.size); ctx.moveTo(0, i); ctx.lineTo(m.size, i); ctx.stroke() }
             m.objs.forEach(o => drawObj(o, .95));
             if (S.tool && HV && !drag) drawObj(mk(S.tool, HV.x, HV.y), .45);
+            if (drag && drag.t == "m") { ctx.fillStyle = "#2a7ab533"; ctx.strokeStyle = "#2a7ab5"; ctx.lineWidth = lw; const a = Math.min(drag.x0, drag.x1), b = Math.min(drag.y0, drag.y1), w = Math.abs(drag.x1 - drag.x0), h = Math.abs(drag.y1 - drag.y0); ctx.fillRect(a, b, w, h); ctx.strokeRect(a, b, w, h) }
             const so = O(); if (so) handles(so).forEach(h => { const z = 9 / V.z; ctx.fillStyle = "#fff"; ctx.strokeStyle = "#2a7ab5"; ctx.lineWidth = 2 * lw; ctx.beginPath(); if (h.k == "r") ctx.arc(h.x, h.y, z / 2, 0, 7); else ctx.rect(h.x - z / 2, h.y - z / 2, z, z); ctx.fill(); ctx.stroke() });
             ctx.strokeStyle = "#f33"; ctx.lineWidth = 2 * lw; ctx.beginPath(); ctx.arc(m.sx, m.sy, .6, 0, 7); ctx.moveTo(m.sx - 1, m.sy); ctx.lineTo(m.sx + 1, m.sy); ctx.moveTo(m.sx, m.sy - 1); ctx.lineTo(m.sx, m.sy + 1); ctx.stroke();
             ctx.strokeStyle = "#000"; ctx.lineWidth = 2 * lw; ctx.strokeRect(0, 0, m.size, m.size)
         }
+
+
         function hit(wx, wy) {
-            const l = M().objs; for (let i = l.length - 1; i >= 0; i--) {
-                const o = l[i], f = fp(o), [ox, oy] = off(f), a = -o.rot * Math.PI / 180, dx = wx - o.x, dy = wy - o.y,
-                    lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a); if (lx >= ox && lx <= ox + f.w && ly >= oy && ly <= oy + f.d) return o
+            const l = M().objs;
+            for (let i = l.length - 1; i >= 0; i--) {
+                const o = l[i]; if (o.hid) continue;
+                const f = fp(o), c = ctr(o, f), a = -o.rot * Math.PI / 180, dx = wx - c.x, dy = wy - c.y,
+                    lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
+                if (Math.abs(lx) <= f.w / 2 && Math.abs(ly) <= f.d / 2) return o
             } return null
         }
+        const aabb = o => {
+            const f = fp(o), c = ctr(o, f), r = o.rot * Math.PI / 180, cs = Math.abs(Math.cos(r)), sr = Math.abs(Math.sin(r)),
+                hw = (f.w * cs + f.d * sr) / 2, hh = (f.w * sr + f.d * cs) / 2;
+            return { x0: c.x - hw, y0: c.y - hh, x1: c.x + hw, y1: c.y + hh }
+        };
 
-        /* "Clic der. = colocar · arrastrar = dibujar área · clic izq. = seleccionar/mover/escalar/rotar · Esc = salir" */
-
+        /* Clic izq.: seleccionar/mover/escalar/rotar · recuadro en vacío · Clic der.: colocar elemento activo
+           Desplazar vista: clic der. sin herramienta, botón central, Espacio+arrastrar (o dedo en vacío) */
         cv.onpointerdown = e => {
             cv.setPointerCapture(e.pointerId);
-
-            const r = cv.getBoundingClientRect();
-            const px = e.clientX - r.left;
-            const py = e.clientY - r.top;
-            const w = toW(px, py);
-
-            const pan = () => ({
-                t: "p",
-                px, py,
-                vx: V.x,
-                vy: V.y
-            });
-
-            // Clic central: desplazar la vista
-            if (e.button === 1) {
-                drag = pan();
-                return;
+            const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, w = toW(px, py);
+            const pan = () => ({ t: "p", px, py, vx: V.x, vy: V.y });
+            if (e.button === 1 || (e.button === 0 && spaceDown)) { drag = pan(); return }
+            if (S.tool && (e.button === 2 || (e.button === 0 && e.pointerType === "touch"))) {
+                const o = mk(S.tool, sn(w.x), sn(w.y)); o.id = uid++; M().objs.push(o); S.sels = [o.id];
+                drag = { t: "n", o, x0: o.x, y0: o.y }; buildProps(); draw(); return
             }
-
-            // Clic derecho: agregar objeto si hay herramienta activa
-            if (e.button === 2) {
-                if (!S.tool) return;
-
-                const o = mk(S.tool, sn(w.x), sn(w.y));
-                o.id = uid++;
-
-                M().objs.push(o);
-                S.sel = o.id;
-
-                drag = {
-                    t: "n",
-                    o,
-                    x0: o.x,
-                    y0: o.y
-                };
-
-                buildProps();
-                draw();
-                return;
+            if (e.button === 2) { drag = pan(); return }
+            if (e.button !== 0) return;
+            const multi = e.shiftKey || e.ctrlKey || e.metaKey, so = O();
+            if (so) {
+                const h = handles(so).find(h => Math.hypot(h.x * V.z + V.x - px, h.y * V.z + V.y - py) < 9);
+                if (h) { drag = { t: "h", o: so, h }; return }
             }
-
-            // Clic izquierdo: seleccionar y transformar
-            if (e.button === 0) {
-                const so = O();
-
-                if (so) {
-                    const h = handles(so).find(h =>
-                        Math.hypot(
-                            h.x * V.z + V.x - px,
-                            h.y * V.z + V.y - py
-                        ) < 9
-                    );
-
-                    if (h) {
-                        drag = { t: "h", o: so, h };
-                        return;
-                    }
-                }
-
-                const o = hit(w.x, w.y);
-
-                if (o) {
-                    S.sel = o.id;
-                    drag = {
-                        t: "o",
-                        o,
-                        dx: o.x - w.x,
-                        dy: o.y - w.y
-                    };
-                } else {
-                    S.sel = null;
-                    drag = pan();
-                }
-
-                buildProps();
-                draw();
+            const o = hit(w.x, w.y);
+            if (o) {
+                if (multi) { S.sels = isSel(o.id) ? S.sels.filter(x => x !== o.id) : [...S.sels, o.id]; buildProps(); draw(); return }
+                if (!isSel(o.id)) { S.sels = [o.id]; buildProps() }
+                const sl = selObjs();
+                drag = sl.length > 1 ? { t: "g", w0: w, items: sl.map(q => ({ o: q, x: q.x, y: q.y })) } : { t: "o", o, dx: o.x - w.x, dy: o.y - w.y };
+                draw(); return
             }
+            if (e.pointerType === "touch") { S.sels = []; drag = pan(); buildProps(); draw(); return }
+            drag = { t: "m", x0: w.x, y0: w.y, x1: w.x, y1: w.y, base: multi ? S.sels.slice() : [] };
+            if (!multi) { S.sels = []; buildProps() }
+            draw()
         };
 
         cv.onpointermove = e => {
             const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, w = toW(px, py); HV = S.tool ? { x: sn(w.x), y: sn(w.y) } : null;
             if (!drag) { draw(); return }
-            if (drag.t == "o") { drag.o.x = sn(w.x + drag.dx); drag.o.y = sn(w.y + drag.dy); if ($("px")) { $("px").value = rnd(drag.o.x); $("py").value = rnd(drag.o.y) } }
+            if (drag.t == "o") { drag.o.x = sn(w.x + drag.dx); drag.o.y = sn(w.y + drag.dy); syncProps() }
+            else if (drag.t == "g") { const dx = sn(w.x - drag.w0.x), dy = sn(w.y - drag.w0.y); drag.items.forEach(it => { it.o.x = rnd(it.x + dx); it.o.y = rnd(it.y + dy) }) }
+            else if (drag.t == "m") {
+                drag.x1 = w.x; drag.y1 = w.y;
+                const a = Math.min(drag.x0, w.x), b = Math.min(drag.y0, w.y), c = Math.max(drag.x0, w.x), d = Math.max(drag.y0, w.y);
+                const ids = M().objs.filter(o => { if (o.hid) return false; const q = aabb(o); return q.x1 >= a && q.x0 <= c && q.y1 >= b && q.y0 <= d }).map(o => o.id);
+                S.sels = [...new Set([...drag.base, ...ids])]
+            }
             else if (drag.t == "p") { V.x = drag.vx + px - drag.px; V.y = drag.vy + py - drag.py }
             else if (drag.t == "n") {
                 const o = drag.o, p = o.p, x1 = sn(w.x), y1 = sn(w.y), dx = Math.abs(x1 - drag.x0), dy = Math.abs(y1 - drag.y0);
@@ -763,56 +844,68 @@
                 }
             }
             else if (drag.t == "h") {
-                const o = drag.o, h = drag.h, a = -o.rot * Math.PI / 180, dx = w.x - o.x, dy = w.y - o.y;
+                const o = drag.o, h = drag.h, f = fp(o), c = ctr(o, f), a = -o.rot * Math.PI / 180, dx = w.x - c.x, dy = w.y - c.y;
                 if (h.k == "r") { let d = Math.atan2(dx, -dy) * 180 / Math.PI; if (!e.shiftKey) d = Math.round(d / 15) * 15; o.rot = ((Math.round(d) % 360) + 360) % 360 }
                 else {
-                    const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a), f = fp(o), [ox, oy] = off(f); let L = ox, R = ox + f.w, T = oy, Bt = oy + f.d;
-                    if (h.sx == 1) R = Math.max(sn(lx), L + .5); if (h.sx == -1) L = Math.min(sn(lx), R - .5); if (h.sy == 1) Bt = Math.max(sn(ly), T + .5); if (h.sy == -1) T = Math.min(sn(ly), Bt - .5);
-                    setSize(o, R - L, Bt - T); const f2 = fp(o); if (h.sx == -1) L = R - f2.w; if (h.sy == -1) T = Bt - f2.d;
-                    const lo = S.anchor == "center" ? L + f2.w / 2 : L, to = S.anchor == "center" ? T + f2.d / 2 : T, rr = o.rot * Math.PI / 180;
-                    o.x = rnd(o.x + lo * Math.cos(rr) - to * Math.sin(rr)); o.y = rnd(o.y + lo * Math.sin(rr) + to * Math.cos(rr))
+                    const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
+                    let L = -f.w / 2, R = f.w / 2, T = -f.d / 2, Bt = f.d / 2;
+                    if (h.sx == 1) R = lx; if (h.sx == -1) L = lx; if (h.sy == 1) Bt = ly; if (h.sy == -1) T = ly;
+                    setSize(o, h.sx ? Math.max(sn(R - L), .5) : f.w, h.sy ? Math.max(sn(Bt - T), .5) : f.d);
+                    const f2 = fp(o);
+                    if (h.sx == 1) R = L + f2.w; else if (h.sx == -1) L = R - f2.w; else { L = -f2.w / 2; R = f2.w / 2 }
+                    if (h.sy == 1) Bt = T + f2.d; else if (h.sy == -1) T = Bt - f2.d; else { T = -f2.d / 2; Bt = f2.d / 2 }
+                    const mx = (L + R) / 2, my = (T + Bt) / 2, rr = o.rot * Math.PI / 180,
+                        nx = c.x + mx * Math.cos(rr) - my * Math.sin(rr), ny = c.y + mx * Math.sin(rr) + my * Math.cos(rr);
+                    if (S.anchor == "corner") { o.x = rnd(nx - f2.w / 2); o.y = rnd(ny - f2.d / 2) } else { o.x = rnd(nx); o.y = rnd(ny) }
                 }
-                buildProps()
+                syncProps()
             }
             draw()
         };
-        cv.onpointerup = () => { if (drag) { save(); if (drag.t == "n" || drag.t == "h") buildProps() } drag = null; draw() };
+        cv.onpointerup = cv.onpointercancel = () => {
+            if (drag) { const t = drag.t; drag = null; if (t != "p") { save(); buildProps() } }
+            draw()
+        };
         cv.onpointerleave = () => { HV = null; draw() };
+
+
+
         cv.onwheel = e => { e.preventDefault(); const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, w = toW(px, py), k = e.deltaY < 0 ? 1.15 : 1 / 1.15; V.z = Math.max(1.5, Math.min(80, V.z * k)); V.x = px - w.x * V.z; V.y = py - w.y * V.z; draw() };
+
         addEventListener("keydown", e => {
             if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-            if (e.key == "Escape") { if (S.tool) setTool(null); return }
-            const o = O();
-            if (e.key == "Delete" || e.key == "Backspace") { delSel() } else if (e.key == "d" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); dupSel() }
-            else if (o && e.key == "r") { o.rot = (o.rot + 90) % 360; changed(true) }
-            else if (o && e.key.startsWith("Arrow")) { e.preventDefault(); const s = S.snap || .5; if (e.key == "ArrowLeft") o.x -= s; if (e.key == "ArrowRight") o.x += s; if (e.key == "ArrowUp") o.y -= s; if (e.key == "ArrowDown") o.y += s; changed(true) }
+            const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+            if (e.code == "Space") { spaceDown = true; e.preventDefault(); return }
+            if (mod && k == "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return }
+            if (mod && k == "y") { e.preventDefault(); redo(); return }
+            if (mod && k == "a") { e.preventDefault(); S.sels = M().objs.filter(o => !o.hid).map(o => o.id); buildProps(); draw(); return }
+            if (e.key == "Escape") { if (S.tool) setTool(null); else if (S.sels.length) { S.sels = []; buildProps(); draw() } return }
+            const sl = selObjs();
+            if (e.key == "Delete" || e.key == "Backspace") { e.preventDefault(); delSel() }
+            else if (mod && k == "d") { e.preventDefault(); dupSel() }
+            else if (sl.length && k == "r" && !mod) { sl.forEach(o => o.rot = (o.rot + 90) % 360); changed(true) }
+            else if (sl.length && e.key.startsWith("Arrow")) {
+                e.preventDefault(); const s = S.snap || .5;
+                sl.forEach(o => { if (e.key == "ArrowLeft") o.x -= s; if (e.key == "ArrowRight") o.x += s; if (e.key == "ArrowUp") o.y -= s; if (e.key == "ArrowDown") o.y += s });
+                changed(true)
+            }
         });
-        function changed(rebuild) { save(); if (rebuild) { buildTop(); buildProps() } draw() }
+        addEventListener("keyup", e => { if (e.code == "Space") spaceDown = false });
+        $("undo").onclick = undo; $("redo").onclick = redo;
+        /* merge: las ediciones de campos (teclear, spinner) se agrupan en un solo paso de deshacer */
+        function changed(rebuild, merge) { save(merge ?? !rebuild); if (rebuild) { buildTop(); buildProps() } draw() }
+
 
         /* ---------- generador de código ---------- */
         const rotStr = d => ({ 90: "-Math.PI / 2", 180: "Math.PI", 270: "Math.PI / 2" }[((d % 360) + 360) % 360] || `${-d} * Math.PI / 180`);
         function getEnginePosition(o) {
             const f = fp(o);
-            const [ox, oy] = off(f);
-
-            const angle = o.rot * Math.PI / 180;
-            const cos = Math.cos(angle);
-            const sin = Math.sin(angle);
-
-            // Centro del objeto respecto a su punto de anclaje
-            const cx = ox + f.w / 2;
-            const cy = oy + f.d / 2;
-
-            // Centro geométrico después de la rotación
-            const rx = cx * cos - cy * sin;
-            const ry = cx * sin + cy * cos;
-
-            return {
-                x: rnd(o.x + cx - rx),
-                y: rnd(o.y + cy - ry)
-            };
+            // El motor guarda la esquina de la huella SIN rotar y gira alrededor de su centro,
+            // igual que el editor, así que no hay que compensar nada por la rotación.
+            return S.anchor === "center"
+                ? { x: rnd(o.x - f.w / 2), y: rnd(o.y - f.d / 2) }
+                : { x: rnd(o.x), y: rnd(o.y) };
         }
-
         function gen() {
             const used = {}, maps = S.maps; let needLog = false;
             const builds = maps.map(m => {
@@ -882,7 +975,7 @@ export function registerMaps(engine, opts = {}) {
         $("loadP").onclick = () => $("file").click();
         $("file").onchange = async e => { try { const j = JSON.parse(await e.target.files[0].text()); if (!j.maps?.length) throw 0; S = Object.assign(S, j, { sel: null, cur: 0, tool: null }); if (typeof S.group != "string") S.group = ""; uid = 1 + Math.max(0, ...S.maps.flatMap(m => m.objs.map(o => o.id))); changed(true); buildLib(); fit() } catch (x) { alert("Archivo de proyecto no válido") } e.target.value = "" };
 
-        buildLib(); buildTop(); buildProps(); resize(); fit();
+        buildLib(); buildTop(); buildProps(); resize(); fit(); updUndo();
     </script>
 </body>
 

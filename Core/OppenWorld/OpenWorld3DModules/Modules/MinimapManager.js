@@ -32,7 +32,7 @@ export class MinimapManager {
         this.engine = engine;
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d');
-        
+
         this.options = {
             width: options.width ?? 250,
             height: options.height ?? 250,
@@ -102,84 +102,41 @@ export class MinimapManager {
         }
     }
 
-    /**
-     * Dibuja calles y caminos (objetos con blocksMovement = false y tipo street/path).
-     * @private
-     */
     _drawStreets(ctx, map, scaleX, scaleY) {
         ctx.fillStyle = this.options.streetColor;
-        
         for (const obj of map.objects) {
-            if (!obj.rendered) continue;
-            
-            // Detectar si es una calle/camino (no bloquea movimiento)
-            const isStreet = 
-                !obj.blocksMovement && 
-                (obj.constructor.name.includes('Street') || 
-                 obj.constructor.name.includes('Path') ||
-                 obj.constructor.name.includes('Crosswalk') ||
-                 obj.layer === 'ground');
-
-            if (isStreet) {
-                const x = obj.x * scaleX;
-                const y = obj.y * scaleY;
-                const w = (obj.w ?? 1) * scaleX;
-                const h = (obj.h ?? 1) * scaleY;
-
-                ctx.fillRect(x, y, w, h);
+            if (!obj.rendered || obj.blocksMovement) continue;
+            const n = obj.constructor.name;
+            if (n.includes('Street') || n.includes('Path') || n.includes('Crosswalk') || obj.layer === 'ground') {
+                this._drawFootprint(ctx, obj, scaleX, scaleY);
             }
         }
     }
 
-    /**
-     * Dibuja objetos que bloquean movimiento (edificios, paredes, etc).
-     * @private
-     */
     _drawBlockedAreas(ctx, map, scaleX, scaleY) {
         ctx.fillStyle = this.options.blockedColor;
-        
         for (const obj of map.objects) {
-            if (!obj.rendered) continue;
-            if (!obj.blocksMovement) continue; // Solo objetos que bloquean
-            
-            const x = obj.x * scaleX;
-            const y = obj.y * scaleY;
-            const w = (obj.w ?? 1) * scaleX;
-            const h = (obj.h ?? 1) * scaleY;
-
-            ctx.fillRect(x, y, w, h);
-
-            // Borde sutil para mejor definición
-            ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
-            ctx.lineWidth = 0.5;
-            ctx.strokeRect(x, y, w, h);
+            if (!obj.rendered || !obj.blocksMovement) continue;
+            this._drawFootprint(ctx, obj, scaleX, scaleY, true, 'rgba(0, 0, 0, 0.3)');
         }
     }
 
-    /**
-     * @private
-     */
     _drawNPCs(ctx, map, scaleX, scaleY) {
-        ctx.fillStyle = this.options.npcColor;
-
         for (const npc of map.NPCs) {
             if (npc.isFollower) continue;
             if ((npc.Stats?.hp ?? 1) <= 0) continue;
 
             const mapData = npc.MapData?.find(d => d.name === map.name);
-            
-            if (mapData?.rendered instanceof Function && !mapData.rendered()) {
-                continue;
-            }
+            if (mapData?.rendered instanceof Function && !mapData.rendered()) continue;
 
-            const x = (mapData?.posX ?? npc.x) * scaleX;
-            const y = (mapData?.posY ?? npc.y) * scaleY;
+            const p = this._entityPos(npc, this.engine.currentMap);
+            if (!p) continue;
+            const x = p.x * scaleX, y = p.y * scaleY;
 
-            // Dibujar como punto con borde
+            ctx.fillStyle = this.options.npcColor;
             ctx.beginPath();
             ctx.arc(x, y, 3, 0, Math.PI * 2);
             ctx.fill();
-            
             ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
             ctx.lineWidth = 1;
             ctx.stroke();
@@ -193,7 +150,7 @@ export class MinimapManager {
         ctx.fillStyle = this.options.followerColor;
 
         const followers = this.engine.Characters?.filter(c => c.isFollower) ?? [];
-        
+
         for (const follower of followers) {
             const x = follower.x * scaleX;
             const y = follower.y * scaleY;
@@ -245,7 +202,7 @@ export class MinimapManager {
 
         const target = this.engine.renderer?.target ?? new THREE.Vector3();
         const distance = this.engine.renderer?.cameraDistance ?? 10;
-        
+
         const fovRad = (camera.fov * Math.PI) / 180;
         const viewportHeight = 2 * distance * Math.tan(fovRad / 2);
         const viewportWidth = viewportHeight * camera.aspect;
@@ -311,8 +268,8 @@ export class MinimapManager {
         if (!map) return;
 
         const rect = this.canvas.getBoundingClientRect();
-        const canvasX = event.clientX - rect.left;
-        const canvasY = event.clientY - rect.top;
+        const canvasX = (event.clientX - rect.left) * (this.canvas.width / rect.width);
+        const canvasY = (event.clientY - rect.top) * (this.canvas.height / rect.height);
 
         const scaleX = this.canvas.width / map.w;
         const scaleY = this.canvas.height / map.h;
@@ -332,5 +289,35 @@ export class MinimapManager {
      */
     dispose() {
         this.canvas.removeEventListener('click', this._onClickBound);
+    }
+    /** Dibuja la huella de un objeto girada alrededor de su centro real. */
+    _drawFootprint(ctx, obj, scaleX, scaleY, fill = true, stroke = null) {
+        const w = obj.w ?? 1, h = obj.h ?? 1;
+        const cx = obj.x + w / 2, cy = obj.y + h / 2;
+        ctx.save();
+        ctx.scale(scaleX, scaleY);               // trabajamos en unidades de mapa
+        ctx.translate(cx, cy);
+        ctx.rotate(-(obj.rotation ?? 0));        // three.js rotation.y  ->  canvas
+        if (fill) ctx.fillRect(-w / 2, -h / 2, w, h);
+        if (stroke) {
+            ctx.strokeStyle = stroke;
+            ctx.lineWidth = 0.5 / Math.min(scaleX, scaleY);
+            ctx.strokeRect(-w / 2, -h / 2, w, h);
+        }
+        ctx.restore();
+    }
+
+    /**
+     * Posición viva (en unidades de mapa) de un NPC / follower.
+     * Prioridad: visual 3D -> x,y lógicos -> MapData (posición inicial, último recurso).
+     */
+    _entityPos(ent, map) {
+        const v = ent.visual ?? ent.mesh ?? ent.model ?? ent.group;
+        if (v?.position && Number.isFinite(v.position.x) && Number.isFinite(v.position.z)) {
+            return { x: v.position.x, y: v.position.z };
+        }
+        if (Number.isFinite(ent.x) && Number.isFinite(ent.y)) return { x: ent.x, y: ent.y };
+        const md = ent.MapData?.find(d => d.name === map?.name);
+        return md && Number.isFinite(md.posX) ? { x: md.posX, y: md.posY } : null;
     }
 }

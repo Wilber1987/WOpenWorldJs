@@ -458,7 +458,8 @@ export class ModernProp extends WorldObject {
         this._threeRef = engine.THREE;                // ← BUG FIX: era `his._threeRef`
         group.scale.setScalar(this.scale);            // ← aplica metros → tiles
         group.position.set(this.centerX, 0, this.centerY);
-        group.rotation.y = this.rotation ?? 0;
+        //group.rotation.y = this.rotation ?? 0;
+        this._applyTransform(group);   
         group.name = `${prefix}_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);

@@ -2,7 +2,6 @@
 // @ts-ignore
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 import { ThreeWorldRenderer } from "./Modules/ThreeWorldRenderer.js";
-import { WorldTimeSystem } from "./Modules/WorldTimeSystem.js";
 import { OpenWorldEngineView } from "../OpenWorldEngineView.js";
 import { CharacterWorldModule } from "./Characters/CharacterWorldModule.js";
 import { CameraDirectionUtil } from "./Characters/CameraDirectionUtil.js";
@@ -31,6 +30,7 @@ export class GameEngine3D {
      *   cameraPitchSpeed?: number,
      *   cameraRollSpeed?: number,
      * collisionPadding?: number,
+     * battleOptions?: import("./Modules/BattleSystem3D.js").BattleSystemOptions,
      * }} [options]
      */
     constructor(view, options = {}) {
@@ -52,7 +52,7 @@ export class GameEngine3D {
         // BattleSystem3D necesita THREE desde su constructor.
         this.THREE = THREE;
         // El combate comparte únicamente el WebGLRenderer y el caché GLB; tiene Scene y Camera propias.
-        this.battleSystem = new BattleSystem3D(this, options.battle ?? {});
+        this.battleSystem = new BattleSystem3D(this, options.battleOptions ?? {});
         // Después de crear el renderer
         this.minimap = null;
         this._onKeyDown = this._onKeyDown.bind(this);
@@ -73,7 +73,7 @@ export class GameEngine3D {
         this.mousePitchEnabled = options.mousePitchEnabled ?? true;
         this.invertMouseX = options.invertMouseX ?? false;
 
-        this._onMouseDown = (event) => {
+        this._onMouseDown = (/** @type {{ button: number; preventDefault: () => void; clientX: number; clientY: number; }} */ event) => {
             if (event.button !== 2) return;          // solo clic derecho
             event.preventDefault();
             this._rotating = true;
@@ -83,7 +83,7 @@ export class GameEngine3D {
             this.canvas.focus?.({ preventScroll: true });
         };
 
-        this._onMouseMove = (event) => {
+        this._onMouseMove = (/** @type {{ clientX: number; clientY: number; }} */ event) => {
             if (!this._rotating) return;
 
             const dx = event.clientX - this._lastMouse.x;
@@ -99,7 +99,7 @@ export class GameEngine3D {
             else this.renderer.rotateCamera(yaw, pitch, 0);
         };
 
-        this._onMouseUp = (event) => {
+        this._onMouseUp = (/** @type {{ button: number; type: string; }} */ event) => {
             if (event.button !== 2 && event.type !== "blur") return;
             this._rotating = false;
             this.canvas.style.cursor = "";
@@ -144,7 +144,7 @@ export class GameEngine3D {
         this.interactKey = (options.interactionKey ?? "e").toLowerCase();
         this.interactionHint = null; // { object, label, key } | null
         //TODDO
-        this.onInteractionHint = (hint) => {
+        this.onInteractionHint = (/** @type {{ textContent: string; key: any; label: any; }} */ hint) => {
             // hint = { object, label, key } o null
             if (hint) {
                 hint.textContent = hint ? `[${hint.key}] ${hint.label}` : "";
@@ -152,6 +152,9 @@ export class GameEngine3D {
         }
         /** @type {FloatingMessageManager | null} */
         this.floatingMessages = null;
+
+        this.maxFps = options.maxFps ?? 60;
+        this._nextFrameAt = 0;
     }
 
     /**
@@ -413,7 +416,8 @@ export class GameEngine3D {
      */
     _update(dt) {
         const player = this.SelectedCharacter;
-
+        this.renderer.sunRays.visible = false;
+     
         // Si hay una acción en ejecución o batalla activa,
         // bloqueamos movimiento del mundo.
         const blocked =
@@ -720,17 +724,28 @@ export class GameEngine3D {
     }
 
 
-    /** Registra un mapa de batalla por id: Object3D o factory async. */
+    /**
+     * Registra un mapa de batalla por id: Object3D o factory async.
+     * @param {any} id
+     * @param {{ isObject3D: any; }} factory
+     */
     registerBattleMap(id, factory) {
         this.battleSystem.registerMap(id, factory);
     }
 
-    /** Cambia el mapa usado por defecto cuando startBattle no recibe options.map. */
+    /**
+     * Cambia el mapa usado por defecto cuando startBattle no recibe options.map.
+     * @param {any} mapId
+     */
     setDefaultBattleMap(mapId) {
         this.battleSystem.defaultMap = mapId;
     }
 
-    /** Inicia combate. options.map/mapId sobrescribe el mapa base configurado. */
+    /**
+     * Inicia combate. options.map/mapId sobrescribe el mapa base configurado.
+     * @param {any[] | undefined} party
+     * @param {any[] | undefined} enemies
+     */
     startBattle(party, enemies, options = {}) {
         return this.battleSystem.startBattle(party, enemies, options);
     }
@@ -784,6 +799,13 @@ export class GameEngine3D {
      */
     _frame(timestamp) {
         if (!this.active || this.disposed) return;
+
+        const interval = 1000 / this.maxFps;
+        if (timestamp < this._nextFrameAt - 1) {
+            this.rafId = requestAnimationFrame((t) => this._frame(t));
+            return;
+        }
+        this._nextFrameAt = timestamp + interval - ((timestamp - this._nextFrameAt) % interval);
 
         const dt = this.lastTime
             ? Math.min((timestamp - this.lastTime) / 1000, 0.05)
@@ -876,6 +898,9 @@ export class GameEngine3D {
         }
     }
 
+    /**
+     * @param {number} dt
+     */
     _updateInteractions(dt) {
         const map = this.currentMap;
         if (!map) return;
@@ -930,6 +955,9 @@ export class GameEngine3D {
         }
     }
 
+    /**
+     * @param {{ getInteractionHint: () => null; interactionKey: any; }} obj
+     */
     _setInteractionHint(obj) {
         const label = obj?.getInteractionHint() ?? null;
         const prev = this.interactionHint;

@@ -109,11 +109,11 @@ export class GameMenu extends HTMLElement {
     }
     handlerTimeSkipX2 = () => {
         this.gameEngine?.advanceTime(2);
-        vnEngine.TimeSystem.autoAdvanceTime(2)
+        //vnEngine.TimeSystem.autoAdvanceTime(2)
     }
     handlerTimeSkipX4 = () => {
         this.gameEngine?.advanceTime(4);
-        vnEngine.TimeSystem.autoAdvanceTime(4)
+        //vnEngine.TimeSystem.autoAdvanceTime(4)
     }
     handlerCharacters = () => {
         if (this.CharacterView) {

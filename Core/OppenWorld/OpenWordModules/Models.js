@@ -4,145 +4,7 @@
 import { CharacterModel } from "../../Common/CharacterModel.js";
 import { WorldObject } from "../OpenWorld3DModules/Objects/WorldObjectModels.js";
 
-// --------------------------------------------------
-export class BlockObject {
-    /**
-     * @param {number} x
-     * @param {number} y
-     * @param {number} w
-     * @param {number} h
-     * @param {{ col?: any; Action?: any; durability?: any; weight?: any; movable?: any; color?: any; ActionQuestion?: any; autoTrigger?: any; icon?: any; }} opts
-     */
-    constructor(x, y, w, h, opts) {
-        this.x = x; this.y = y; this.w = w; this.h = h;
-        this.durability = opts.durability ?? 100;
-        this.weight = opts.weight ?? 1;
-        this.movable = opts.movable ?? true;
-        this.color = opts.color;
-        this.Action = opts.Action || null; // function(engine)
-        this.ActionQuestion = opts.ActionQuestion || null; // function(engine) -> bool|Promise
-        this.autoTrigger = opts.autoTrigger ?? false; // if true, action runs when player steps on it (onEnter)
-        this._lastTriggered = 0;
-        this.icon = opts.icon;
-        /**
-         * @type {Number|undefined}
-         */
-        this.iconWidth = undefined;
-        /**
-         * @type {Number|undefined}
-         */
-        this.iconHeight = undefined;
-    }
-    /**
-     * @param {number} tx
-     * @param {number} ty
-     */
-    occupies(tx, ty) {
-        const npcTileX = Math.floor(tx);
-        const npcTileY = Math.floor(ty);
 
-        // Tamaño del NPC en tiles
-        const width = (this.w ?? 1);
-        const height = this.h ?? 1;
-        // 🔄 CORRECCIÓN: El personaje se dibuja hacia ARRIBA desde (posX, posY)
-        // Por lo tanto, ocupa tiles desde Y hacia valores MENORES (hacia arriba en pantalla)
-        const tilesHeight = Math.ceil(height);
-        const occupiedMinY = npcTileY - tilesHeight + 1;  // ⬅️ Tile más alto que ocupa
-        const occupiedMaxY = npcTileY;                     // ⬅️ Tile base (pies)
-
-        const tilesWidth = Math.ceil(width);
-        const occupiedMinX = npcTileX - tilesWidth;
-        const occupiedMaxX = npcTileX;
-
-        // Verificar si el tile (tx, ty) está dentro del área ocupada
-        // return tx >= occupiedMinX && tx <= occupiedMaxX &&
-        //    ty >= occupiedMinY && ty <= occupiedMaxY;
-        return tx >= this.x && tx < this.x + this.w && ty >= this.y && ty < this.y + this.h;
-    }
-    render(engine) {
-        if (this.rendered) return;
-
-        const THREE = engine.THREE;
-
-        const geometry = new THREE.BoxGeometry(
-            this.width,
-            this.height,
-            this.depth
-        );
-
-        const material = new THREE.MeshStandardMaterial({
-            color: this.color,
-            roughness: 0.85,
-            metalness: 0
-        });
-
-        const mesh = new THREE.Mesh(geometry, material);
-
-        // Centro geométrico de la caja.
-        mesh.position.set(
-            this.x + this.width / 2,
-            this.height / 2,
-            this.y + this.depth / 2
-        );
-
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-
-        mesh.name = "WorldBox";
-        mesh.userData.worldObject = this;
-
-        engine.renderer.scene.add(mesh);
-
-        this.AsingProps(mesh, engine, true);
-    }
-
-    /**
-     * @param {any} visual
-     * @param {any} engine
-     * @param {boolean} isRendered
-     */
-    AsingProps(visual, engine, isRendered) {
-        this.visual = visual;
-        this.engine = engine;
-        this.rendered = isRendered;
-    }
-
-    /**
-    * Elimina la representación visual.
-    */
-    destroy() {
-        if (this.visual) {
-            this.visual.removeFromParent();
-
-            this.visual.geometry.dispose();
-
-            const materials = Array.isArray(this.visual.material)
-                ? this.visual.material
-                : [this.visual.material];
-
-            materials.forEach(material => material.dispose());
-
-            this.visual = null;
-        }
-
-        this.rendered = false;
-        this.engine = null;
-    }
-}
-
-export class TeleportTrigger extends BlockObject {
-    /**
-     * @param {number} x
-     * @param {number} y
-     * @param {number} w
-     * @param {number} h
-     * @param {{ col?: any; Action?: any; durability?: any; weight?: any; movable?: any; color?: any; ActionQuestion?: any; autoTrigger?: any; icon?: any; }} opts
-     */
-    constructor(x, y, w, h, opts) {
-        super(x, y, w, h, opts)
-        this.IsTeleport = true;
-    }
-}
 
 export class GameMap {
 
@@ -154,9 +16,73 @@ export class GameMap {
      */
     constructor(name, w, h, opts = {}) {
         this.name = name;
-        this.w = w; this.h = h;
+        this.w = w;
+        this.h = h;
+
+        // Tipo de escenario que ThreeWorldRenderer debe construir.
+        this.type = opts.type ?? opts.mapType ?? 'open-world';
+        this.battleMap = opts.battleMap
+        const validTypes = [
+            'open-world',
+            'room',
+            'dungeon',
+            'battle'
+        ];
+
+        if (!validTypes.includes(this.type)) {
+            console.warn(
+                `Tipo de mapa "${this.type}" no reconocido. Se utilizará open-world.`
+            );
+
+            this.type = 'open-world';
+        }
+
+        // Configuración visual y física del escenario.
+        const isEnclosed = this.type === 'room' ||
+            this.type === 'dungeon' ||
+            this.type === 'battle';
+
+        const environment = opts.environment ?? {};
+
+        this.environment = {
+            floor: {
+                enabled: true,
+                color: '#777777',
+                texture: null,
+                ...environment.floor
+            },
+
+            walls: {
+                ...{
+                    enabled: isEnclosed,
+                    height: 4,
+                    thickness: 0.3,
+                    color: '#777777'
+                },
+                ...environment.walls,
+
+                sides: {
+                    north: true,
+                    south: true,
+                    east: true,
+                    west: true,
+                    ...environment.walls?.sides
+                }
+            },
+
+            ceiling: {
+                enabled: false,
+                color: '#333333',
+                ...environment.ceiling
+            },
+
+            lighting: {
+                ambient: 0.8,
+                ...environment.lighting
+            }
+        };
         /**
-         * @type {BlockObject[]}
+         * @type {WorldObject[]}
          */
         this.objects = [];
 
@@ -196,6 +122,45 @@ export class GameMap {
 
         return 0.3 //-1 / (this.factorPerspectiva + 1)/TODO
     }
+    /**
+ * Devuelve la configuración que ThreeWorldRenderer
+ * necesita para construir el escenario.
+ */
+    getRenderConfig() {
+        return {
+            type: this.type,
+
+            width: this.w,
+            height: this.h,
+
+            background: {
+                color: this.bgColor,
+                image: this.backgroundImage
+            },
+
+            environment: {
+                floor: { ...this.environment.floor },
+
+                walls: {
+                    ...this.environment.walls,
+                    sides: { ...this.environment.walls.sides }
+                },
+
+                ceiling: { ...this.environment.ceiling },
+
+                lighting: { ...this.environment.lighting },
+            },
+
+            spawn: {
+                x: this.spawnX,
+                y: this.spawnY
+            },
+
+        };
+    }
+    /**
+     * @param {WorldObject} object
+     */
     place(object) {
         if (!(object instanceof WorldObject)) {
             throw new TypeError(
@@ -211,16 +176,10 @@ export class GameMap {
     }
 
     /**
-     * @param {BlockObject} mapObject
+     * @param {WorldObject} mapObject
      */
-    addObject(mapObject) {
-        if (typeof mapObject.icon === 'string') {
-            const img = new Image();
-            img.src = mapObject.icon;
-            mapObject.icon = img;
-        }
+    addObject(mapObject) {        
         this.objects.push(mapObject);
-
     }
     /**
      * @param {number} tx
@@ -263,8 +222,8 @@ export class GameMap {
                     continue;
                 }
 
-                const posX = Number.isFinite(mapData?.posX) ? mapData.posX : npc.x;
-                const posY = Number.isFinite(mapData?.posY) ? mapData.posY : npc.y;
+                const posX = Number.isFinite(mapData?.posX) ? mapData?.posX : npc.x;
+                const posY = Number.isFinite(mapData?.posY) ? mapData?.posY : npc.y;
 
                 if (
                     typeof npc.occupies === "function" &&

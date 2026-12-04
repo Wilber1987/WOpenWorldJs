@@ -47,6 +47,8 @@ export class CharacterVisualManager {
         geometry.translate(0, 0.5, 0);
 
         const mesh = new this.THREE.Mesh(geometry, material);
+        mesh.visible = false; // no se muestra hasta tener textura y posición
+
         mesh.userData.character = character;
         mesh.name = `Char_${character.Name ?? "unknown"}`;
 
@@ -434,13 +436,16 @@ export class CharacterVisualManager {
         const entry = this.ensure(character);
         if (!entry) return;
 
-        const is3DModel = this._is3DModel(character);
-
-        if (is3DModel) {
+        if (this._is3DModel(character)) {
             this._ensureModelLoaded(character, entry, options);
             this._updateModelInstance(character, entry, options);
+
+            if (entry.model) {
+                entry.mesh.visible = false;               // el modelo reemplaza al sprite
+            } else {
+                this._updateSprite(character, entry, options); // respaldo mientras carga
+            }
         } else {
-            // El personaje volvió a usar sprites.
             if (entry.model || entry.modelKey) {
                 this._releaseModel(entry);
             }
@@ -615,4 +620,4 @@ export class CharacterVisualManager {
         this.clear();
         this.group.removeFromParent();
     }
-}
+}

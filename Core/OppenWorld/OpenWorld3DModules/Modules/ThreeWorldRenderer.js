@@ -4,6 +4,16 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 import { TextureManager } from "../Characters/TextureManager.js";
 import { Model3DManager } from "../Characters/Model3DManager.js";
 import { CharacterModel } from "../../../Common/CharacterModel.js";
+import { GameMap } from "../../OpenWordModules/Models.js";
+import { RoomEnvironment } from "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/environments/RoomEnvironment.js";
+
+
+
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
 /**
  * Renderer 3D inicial. El plano del mapa usa X/Z:
  * - map.x -> world.x
@@ -52,16 +62,25 @@ export class ThreeWorldRenderer {
             depth: true,
             powerPreference: "high-performance"
         });
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        this.scene.environmentIntensity = 0.35;
+
+
         this.renderer.autoClear = true;
         this.renderer.sortObjects = true;
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
+        this.renderer.setPixelRatio(dpr);
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        //this.renderer.shadowMap.type = THREE.PCFShadowMap;
+        //this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMapping = THREE.NeutralToneMapping;
+        this.renderer.toneMappingExposure = 1.1;
         //this.renderer.toneMapping = THREE.NoToneMapping;
-        this.renderer.toneMappingExposure = 1.0;
+        //this.renderer.toneMappingExposure = 1.0;
         // Rotación orbital completa.
         this.cameraYaw = Math.PI / 4;
 
@@ -76,6 +95,13 @@ export class ThreeWorldRenderer {
         this.cameraRoll = 0;
 
         this.cameraDistance = options.cameraDistance ?? 24;
+
+        /** Caja dentro de la cual debe quedar la cámara (null = sin límites, mundo abierto). */
+        this.cameraBounds = null;
+        /** Margen respecto a paredes/suelo/techo. */
+        this.cameraBoundsMargin = 0.35;
+        /** Distancia mínima al foco cuando la cámara está pegada a un límite. */
+        this.cameraMinDistance = 1.5;
 
         // Cámara de perspectiva real.
         this.camera = new THREE.PerspectiveCamera(
@@ -124,7 +150,7 @@ export class ThreeWorldRenderer {
         this.cameraDistance = options.cameraDistance ?? 24;
 
 
-       
+
         this.camera.updateProjectionMatrix();
         // Iluminación principal del mundo.
         this.ambientLight = new THREE.HemisphereLight(
@@ -140,7 +166,8 @@ export class ThreeWorldRenderer {
 
         this._sunDir = new THREE.Vector3(0, 1, 0);
         this._setupSunShadows();
-        this._createPlayerShadow();
+        //SE COMENTA PORQUE NO TIENE SENTIDO POR EL MOEMTNO
+        //this._createPlayerShadow();
         this.scene.fog = new THREE.Fog(0x87a9bd, 35, 140);
 
         this.sunLight.position.set(10, 20, 8);
@@ -152,23 +179,24 @@ export class ThreeWorldRenderer {
 
         this.lightingKeys = [
             {
-                hour: 8, ambient: 0.90, sun: 2.4, ambientColor: "#f0c9a8", groundColor: "#6e5445",
-                sunColor: "#ffe2b8", skyColor: "#87a9bd", skyMix: 0
+                hour: 8, ambient: 1.15, sun: 2.6,
+                ambientColor: "#cfe4ff", groundColor: "#8fa860",
+                sunColor: "#ffe6bf", skyColor: "#8cc8f0", skyMix: 0
             },
-
             {
-                hour: 12, ambient: 0.85, sun: 3.0, ambientColor: "#f0c9a8", groundColor: "#6e5445",
-                sunColor: "#fff4e0", skyColor: "#87a9bd", skyMix: 0
+                hour: 12, ambient: 1.15, sun: 3.0,
+                ambientColor: "#d6e8ff", groundColor: "#9bb668",
+                sunColor: "#fff6e0", skyColor: "#6dbcf5", skyMix: 0
             },
-
             {
-                hour: 15, ambient: 0.80, sun: 2.7, ambientColor: "#f0c9a8", groundColor: "#6e5445",
-                sunColor: "#ffe3b0", skyColor: "#91a6bd", skyMix: 0.05
+                hour: 15, ambient: 1.05, sun: 2.8,
+                ambientColor: "#d6e4f5", groundColor: "#92a862",
+                sunColor: "#ffeac2", skyColor: "#78b8e8", skyMix: 0.05
             },
-
             {
-                hour: 17, ambient: 0.70, sun: 1.8, ambientColor: "#f0c9a8", groundColor: "#6e5445",
-                sunColor: "#ffa563", skyColor: "#d99a70", skyMix: 0.45
+                hour: 17, ambient: 0.85, sun: 1.9,
+                ambientColor: "#f2c9b0", groundColor: "#7d6a4a",
+                sunColor: "#ffab6b", skyColor: "#e0a27a", skyMix: 0.45
             }, {
                 hour: 19, ambient: 0.35, sun: 0.05, ambientColor: "#596b91", groundColor: "#202c48", sunColor: "#7186c2", skyColor: "#17233e", skyMix: 1
             },
@@ -223,9 +251,6 @@ export class ThreeWorldRenderer {
 
         this.nightFactor = 0;
 
-        //sun.position.set(10, 20, 8);
-        //this.scene.add(sun);
-
         /** @type {THREE.Group | null} */
         this.worldGroup = null;
         /** @type {THREE.Mesh | null} */
@@ -236,9 +261,34 @@ export class ThreeWorldRenderer {
         this.playerTexture = null;
         this.mapSize = { width: 1, height: 1 };
         this.target = new THREE.Vector3();
-       
+
         this._resizeObserver = new ResizeObserver(() => this.resize());
         this._resizeObserver.observe(canvas.parentElement ?? canvas);
+
+
+
+
+
+        //PRUEBA DE ILUMINACION
+        // 1. Configurar el Composer
+        this.composer = new EffectComposer(this.renderer);
+        this.composer.addPass(new RenderPass(this.scene, this.camera));
+        this.composer.setPixelRatio(dpr);
+        this.composer.setSize(window.innerWidth, window.innerHeight);
+
+        // 2. Configurar el Bloom
+        const bloomPass = new UnrealBloomPass(
+            new THREE.Vector2(window.innerWidth, window.innerHeight),
+            0.8,  // strength (intensidad del halo)
+            0.4,  // radius (qué tanto se expande el brillo)
+            1.0   // threshold (umbral: 1.0 = solo brilla lo que tenga emisión > 1)
+        );
+        this.composer.addPass(bloomPass);
+
+        // 3. OutputPass (mantiene los colores y el tone mapping correctos)
+        const outputPass = new OutputPass();
+        this.composer.addPass(outputPass);
+
         this.resize();
     }
 
@@ -258,94 +308,441 @@ export class ThreeWorldRenderer {
     }
 
     /**
-     * Construye únicamente el suelo y una cuadrícula de referencia.
-     * @param {{w:number,h:number,bgColor?:string}} map
+     * Construye el escenario 3D a partir de un GameMap.
+     *
+     * Compatible con:
+     * - GameMap nuevo, con getRenderConfig()
+     * - GameMap antiguo, con w, h y bgColor
+     *
+     * @param {GameMap} map
      */
     setMap(map) {
+        if (!map) {
+            throw new TypeError("ThreeWorldRenderer.setMap() requiere un mapa");
+        }
+
+        // 1. Obtener configuración normalizada.
+        const config = typeof map.getRenderConfig === "function"
+            ? map.getRenderConfig()
+            : {
+                type: map.type ?? "open-world",
+                width: map.w,
+                height: map.h,
+                background: {
+                    color: map.bgColor ?? "#87a9bd",
+                    image: map.backgroundImage ?? null
+                },
+                environment: {}
+            };
+
+        const width = Number(config.width ?? map.w);
+        const height = Number(config.height ?? map.h);
+
+        if (
+            !Number.isFinite(width) ||
+            !Number.isFinite(height) ||
+            width <= 0 ||
+            height <= 0
+        ) {
+            throw new TypeError("Las dimensiones del mapa no son válidas");
+        }
+
+        const type = config.type ?? "open-world";
+        const environment = config.environment ?? {};
+
+        // 2. Limpiar el escenario anterior.
         this.clearWorld();
+
         this._walkables.length = 0;
         this._groundInitialized = false;
         this.playerGroundY = 0;
-        this.mapSize = { width: map.w, height: map.h };
-        this._currentMapBackground = new THREE.Color(
-            map.bgColor ?? "#87a9bd"
-        );
+
+        // 3. Actualizar dimensiones.
+        this.mapSize = {
+            width,
+            height
+        };
+
+        // Límites de cámara según el tipo de mapa.
+        if (true
+            //type === "room" || type === "dungeon" || type === "battle"
+        ) {
+            const m = this.cameraBoundsMargin;
+            const wallHeight = environment.walls?.height ?? 10;
+
+            this.cameraBounds = {
+                minX: m,
+                maxX: width - m,
+                minZ: m,
+                maxZ: height - m,
+                minY: 1.3,
+                maxY: Math.max(0.5, wallHeight - m) // techo
+            };
+        } else {
+            this.cameraBounds = null;
+        }
+
+        // 4. Actualizar fondo.
+        const backgroundColor =
+            config.background?.color ??
+            map.bgColor ??
+            "#87a9bd";
+
+        this._currentMapBackground = new THREE.Color(backgroundColor);
         this.scene.background.copy(this._currentMapBackground);
+
+        // 5. Crear contenedor del escenario.
         const group = new THREE.Group();
+
+        group.name = `${type}_${map.name ?? "Map"}`;
+
+        // 6. Construir según el tipo.
+        switch (type) {
+
+            case "room":
+                this._buildRoom(config, group);
+                break;
+
+            case "dungeon":
+                // Por ahora comparte la estructura básica de habitación.
+                this._buildRoom(config, group);
+                break;
+
+            case "battle":
+                this._buildRoom(config, group);
+                break;
+
+            case "open-world":
+            default:
+                this._buildOpenWorld(map, config, group);
+                break;
+        }
+
+        // 7. Agregar el escenario a la escena.
+        this.worldGroup = group;
+        this.scene.add(group);
+
+        // 8. Registrar las superficies caminables.
+        this.registerWalkable(group);
+
+        // 9. Centrar la cámara.
+        this.target.set(width / 2, 0, height / 2);
+
+        this.updateCameraPose();
+
+        return group;
+    }
+
+    /**
+     * Construye un mapa abierto.
+     *
+     * @param {any} map
+     * @param {any} config
+     * @param {THREE.Group} group
+     */
+    _buildOpenWorld(map, config, group) {
+        const THREE = this.THREE;
+
+        const width = config.width;
+        const height = config.height;
+
         group.name = "OpenWorld3D";
-        const geometry = new THREE.PlaneGeometry(map.w, map.h);
+
+        const geometry = new THREE.PlaneGeometry(width, height);
 
         const groundTex = this._createGroundTexture();
-        groundTex.repeat.set(map.w / 8, map.h / 8);
+        groundTex.repeat.set(width / 8, height / 8);
 
         const material = new THREE.MeshStandardMaterial({
             map: groundTex,
-            color: 0xffffff,   // el color ya viene en la textura
+            color: 0xffffff,
             roughness: 1,
             metalness: 0
         });
-        // const material = new THREE.MeshStandardMaterial({
-        //     color: 0x719b58,
-        //     roughness: 1,
-        //     metalness: 0
-        // });
+
         const ground = new THREE.Mesh(geometry, material);
+
         ground.rotation.x = -Math.PI / 2;
-        ground.position.set(map.w / 2, 0, map.h / 2);
+        ground.position.set(width / 2, 0, height / 2);
         ground.receiveShadow = true;
+        ground.userData.walkable = true;
+
         group.add(ground);
+
         this.ground = ground;
 
-        // 🧱 Cuerpo sólido bajo el suelo: paredes laterales + base.
-        this._buildWorldBody(map, group);
+        // Mantener el cuerpo sólido original.
+        this._buildWorldBody({
+            w: width,
+            h: height,
+            bodyDepth: map.bodyDepth
+        }, group);
 
+        // Cuadrícula de referencia.
+        this._buildMapGrid(width, height, group);
+    }
 
+    /**
+ * Construye una habitación rectangular.
+ *
+ * Coordenadas:
+ * X = ancho
+ * Z = profundidad
+ * Y = altura
+ *
+ * @param {any} config
+ * @param {THREE.Group} group
+ */
+    _buildRoom(config, group) {
+        const THREE = this.THREE;
 
+        const width = config.width;
+        const depth = config.height;
 
-        // Cuadrícula con dimensiones reales.
-        // Cada celda representa una unidad del mapa.
+        const environment = config.environment ?? {};
+
+        const floorConfig = environment.floor ?? {};
+        const wallConfig = environment.walls ?? {};
+        const ceilingConfig = environment.ceiling ?? {};
+
+        const wallHeight = wallConfig.height ?? 4;
+        const wallThickness = wallConfig.thickness ?? 0.3;
+
+        group.name = "Room3D";
+
+        // --------------------------------------------------
+        // SUELO
+        // --------------------------------------------------
+
+        if (floorConfig.enabled !== false) {
+
+            const floorGeometry = new THREE.PlaneGeometry(
+                width,
+                depth
+            );
+
+            const floorMaterial = new THREE.MeshStandardMaterial({
+                color: floorConfig.color ?? "#777777",
+                roughness: 0.95,
+                metalness: 0
+            });
+
+            const floor = new THREE.Mesh(
+                floorGeometry,
+                floorMaterial
+            );
+
+            floor.rotation.x = -Math.PI / 2;
+
+            floor.position.set(
+                width / 2,
+                0,
+                depth / 2
+            );
+
+            floor.receiveShadow = true;
+            floor.userData.walkable = true;
+            floor.name = "RoomFloor";
+
+            group.add(floor);
+
+            this.ground = floor;
+        }
+
+        // --------------------------------------------------
+        // PAREDES
+        // --------------------------------------------------
+
+        if (wallConfig.enabled !== false) {
+
+            const wallMaterial = new THREE.MeshStandardMaterial({
+                color: wallConfig.color ?? "#777777",
+                roughness: 0.9,
+                metalness: 0
+            });
+
+            const sides = {
+                north: true,
+                south: true,
+                east: true,
+                west: true,
+                ...wallConfig.sides
+            };
+
+            /**
+             * Crea una pared.
+             */
+            const createWall = (
+                name,
+                wallWidth,
+                wallHeight,
+                wallDepth,
+                x,
+                y,
+                z
+            ) => {
+
+                const geometry = new THREE.BoxGeometry(
+                    wallWidth,
+                    wallHeight,
+                    wallDepth
+                );
+
+                const wall = new THREE.Mesh(
+                    geometry,
+                    wallMaterial
+                );
+
+                wall.name = name;
+
+                wall.position.set(x, y, z);
+
+                wall.castShadow = true;
+                wall.receiveShadow = true;
+
+                group.add(wall);
+
+                return wall;
+            };
+
+            const centerY = wallHeight / 2;
+
+            // Norte: Z = 0.
+            if (sides.north) {
+                createWall(
+                    "WallNorth",
+                    width + wallThickness * 2,
+                    wallHeight,
+                    wallThickness,
+                    width / 2,
+                    centerY,
+                    -wallThickness / 2
+                );
+            }
+
+            // Sur: Z = depth.
+            if (sides.south) {
+                createWall(
+                    "WallSouth",
+                    width + wallThickness * 2,
+                    wallHeight,
+                    wallThickness,
+                    width / 2,
+                    centerY,
+                    depth + wallThickness / 2
+                );
+            }
+
+            // Oeste: X = 0.
+            if (sides.west) {
+                createWall(
+                    "WallWest",
+                    wallThickness,
+                    wallHeight,
+                    depth,
+                    -wallThickness / 2,
+                    centerY,
+                    depth / 2
+                );
+            }
+
+            // Este: X = width.
+            if (sides.east) {
+                createWall(
+                    "WallEast",
+                    wallThickness,
+                    wallHeight,
+                    depth,
+                    width + wallThickness / 2,
+                    centerY,
+                    depth / 2
+                );
+            }
+        }
+
+        // --------------------------------------------------
+        // TECHO
+        // --------------------------------------------------
+
+        if (ceilingConfig.enabled === true) {
+
+            const ceilingGeometry = new THREE.PlaneGeometry(
+                width,
+                depth
+            );
+
+            const ceilingMaterial = new THREE.MeshStandardMaterial({
+                color: ceilingConfig.color ?? "#333333",
+                roughness: 1,
+                metalness: 0,
+                side: THREE.DoubleSide
+            });
+
+            const ceiling = new THREE.Mesh(
+                ceilingGeometry,
+                ceilingMaterial
+            );
+
+            ceiling.rotation.x = -Math.PI / 2;
+
+            ceiling.position.set(
+                width / 2,
+                wallHeight,
+                depth / 2
+            );
+
+            ceiling.name = "RoomCeiling";
+
+            group.add(ceiling);
+        }
+    }
+    /**
+     * Construye una cuadrícula de referencia.
+     *
+     * @param {number} width
+     * @param {number} depth
+     * @param {THREE.Group} group
+     */
+    _buildMapGrid(width, depth, group) {
+        const THREE = this.THREE;
+
         const gridPoints = [];
         const tileSize = 1;
 
-        // Líneas paralelas al eje Z.
-        for (let x = 0; x <= map.w; x += tileSize) {
+        for (let x = 0; x <= width; x += tileSize) {
             gridPoints.push(
                 new THREE.Vector3(x, 0.018, 0),
-                new THREE.Vector3(x, 0.018, map.h)
+                new THREE.Vector3(x, 0.018, depth)
             );
         }
 
-        // Líneas paralelas al eje X.
-        for (let z = 0; z <= map.h; z += tileSize) {
+        for (let z = 0; z <= depth; z += tileSize) {
             gridPoints.push(
                 new THREE.Vector3(0, 0.018, z),
-                new THREE.Vector3(map.w, 0.018, z)
+                new THREE.Vector3(width, 0.018, z)
             );
         }
 
-        const gridGeometry = new THREE.BufferGeometry()
+        const geometry = new THREE.BufferGeometry()
             .setFromPoints(gridPoints);
 
-        const gridMaterial = new THREE.LineBasicMaterial({
+        const material = new THREE.LineBasicMaterial({
             color: 0x40583a,
             transparent: true,
             opacity: 0.55
         });
 
         const grid = new THREE.LineSegments(
-            gridGeometry,
-            gridMaterial
+            geometry,
+            material
         );
 
         grid.name = "WorldGrid";
         grid.visible = false;
+
         group.add(grid);
 
-
-        this.worldGroup = group;
-        this.scene.add(group);
-        this.target.set(map.w / 2, 0, map.h / 2);
-        this.updateCameraPose();
+        return grid;
     }
 
     /**
@@ -684,7 +1081,6 @@ export class ThreeWorldRenderer {
 
     /** Reconstruye la posición de la cámara a partir de yaw, pitch y distancia. */
     updateCameraPose() {
-        // Suavizado de la altura para evitar saltos al hacer zoom.
         this._focusHeight = THREE.MathUtils.lerp(
             this._focusHeight,
             this._getFocusHeight(),
@@ -694,8 +1090,17 @@ export class ThreeWorldRenderer {
         const focus = this.target.clone();
         focus.y += this._focusHeight;
 
-        const horizontal =
-            Math.cos(this.cameraPitch) * this.cameraDistance;
+        const b = this.cameraBounds;
+        const clamp = THREE.MathUtils.clamp;
+
+        // El punto que mira la cámara también debe quedar dentro del recinto.
+        if (b) {
+            focus.x = clamp(focus.x, b.minX, b.maxX);
+            focus.y = clamp(focus.y, b.minY, b.maxY);
+            focus.z = clamp(focus.z, b.minZ, b.maxZ);
+        }
+
+        const horizontal = Math.cos(this.cameraPitch) * this.cameraDistance;
 
         const offset = new THREE.Vector3(
             Math.sin(this.cameraYaw) * horizontal,
@@ -703,7 +1108,35 @@ export class ThreeWorldRenderer {
             Math.cos(this.cameraYaw) * horizontal
         );
 
+        if (b) {
+            // Acorta el vector de órbita hasta el primer límite que toque.
+            let t = 1;
+            const limit = (origin, delta, min, max) => {
+                if (delta > 1e-6) t = Math.min(t, (max - origin) / delta);
+                else if (delta < -1e-6) t = Math.min(t, (min - origin) / delta);
+            };
+
+            limit(focus.x, offset.x, b.minX, b.maxX);
+            limit(focus.y, offset.y, b.minY, b.maxY);
+            limit(focus.z, offset.z, b.minZ, b.maxZ);
+
+            // Nunca más cerca que cameraMinDistance (si cabe).
+            const len = offset.length();
+            const minT = Math.min(1, this.cameraMinDistance / Math.max(len, 1e-6));
+            t = clamp(Math.max(t, minT), 0, 1);
+
+            offset.multiplyScalar(t);
+        }
+
         this.camera.position.copy(focus).add(offset);
+
+        // Seguro final por si el mínimo de distancia empujó la cámara fuera.
+        if (b) {
+            const p = this.camera.position;
+            p.x = clamp(p.x, b.minX, b.maxX);
+            p.y = clamp(p.y, b.minY, b.maxY);
+            p.z = clamp(p.z, b.minZ, b.maxZ);
+        }
 
         this.camera.up.set(0, 1, 0);
         this.camera.lookAt(focus);
@@ -712,7 +1145,8 @@ export class ThreeWorldRenderer {
         this.camera.updateMatrixWorld(true);
     }
     render() {
-        this.renderer.render(this.scene, this.camera);
+        //this.renderer.render(this.scene, this.camera);
+        this.composer.render();
     }
 
     /** Renderiza una escena externa usando el mismo WebGLRenderer/canvas. */
@@ -772,56 +1206,6 @@ export class ThreeWorldRenderer {
             this.playerShadow.geometry.dispose();
         }
     }
-
-    // createObjectVisual(object) {
-    //     switch (object.visualType) {
-    //         case "house":
-    //             return createHouseVisual(THREE, object);
-
-    //         default:
-    //             console.warn(
-    //                 "Tipo de objeto 3D no soportado:",
-    //                 object.visualType
-    //             );
-    //             return null;
-    //     }
-    // }
-
-    // syncMapObjects(map) {
-    //     if (!map?.objects) return;
-
-    //     const currentObjects = new Set(map.objects);
-
-    //     // Eliminar representaciones de objetos que ya no están en el mapa.
-    //     for (const [object, visual] of this.objectVisuals) {
-    //         if (!currentObjects.has(object)) {
-    //             this.scene.remove(visual);
-    //             this.objectVisuals.delete(object);
-    //         }
-    //     }
-
-    //     // Crear las representaciones que todavía no existen.
-    //     for (const object of map.objects) {
-    //         if (this.objectVisuals.has(object)) continue;
-
-    //         const visual = this.createObjectVisual(object);
-    //         if (!visual) continue;
-
-    //         const width = object.w ?? object.footprint?.width ?? 1;
-    //         const depth = object.h ?? object.footprint?.depth ?? 1;
-
-    //         // Coordenadas lógicas del mapa X/Y -> mundo 3D X/Z.
-    //         visual.position.set(
-    //             object.x + width / 2,
-    //             0,
-    //             object.y + depth / 2
-    //         );
-
-    //         this.scene.add(visual);
-    //         this.objectVisuals.set(object, visual);
-    //     }
-    // }
-
 
     debugDepth() {
         if (!this.playerSprite) return;
@@ -1188,6 +1572,8 @@ export class ThreeWorldRenderer {
         this.sunMesh.position.copy(position);
         this.sunGlow.position.copy(position);
 
+
+
         // El sol desaparece gradualmente al acercarse al horizonte.
         const height = y / this.sunDistance;
 
@@ -1203,6 +1589,10 @@ export class ThreeWorldRenderer {
         this.sunMesh.visible = fade > 0.001;
         this.sunGlow.visible = fade > 0.001;
 
+
+        this.sunRays.position.copy(position);
+        this.sunRays.material.opacity = fade * 0.45;
+        this.sunRays.visible = fade > 0.001;
         // El tamaño del halo aumenta ligeramente cerca del horizonte.
         const glowSize = THREE.MathUtils.lerp(12, 19, 1 - fade);
 
@@ -1245,13 +1635,15 @@ export class ThreeWorldRenderer {
         this.sunRays = makeSprite(this._createSunRaysTexture(), 26, 0.45, 11);
         this.sunMesh = makeSprite(this._createSunDiscTexture(), 9, 1.0, 12);
 
+
         this.scene.add(this.sunGlow, this.sunRays, this.sunMesh);
+        this.sunGlow.visible = this.sunMesh.visible = this.sunRays.visible = false;
     }
 
     _setupSunShadows() {
         const s = this.sunLight;
         s.castShadow = true;
-        s.shadow.mapSize.set(2048, 2048); // 1024 si necesitas rendimiento
+        s.shadow.mapSize.set(1024, 1024); // 1024 si necesitas rendimiento
         s.shadow.bias = -0.0004;
         s.shadow.normalBias = 0.03;
         s.shadow.radius = 3;
@@ -1307,10 +1699,11 @@ export class ThreeWorldRenderer {
 
     /** El personaje es un plano billboard, así que usa una sombra falsa en el suelo. */
     _createPlayerShadow() {
+
         const THREE = this.THREE;
-        const c = document.createElement("canvas");
-        c.width = c.height = 128;
-        const ctx = c.getContext("2d");
+        const shadowCanvas = document.createElement("canvas");
+        shadowCanvas.width = shadowCanvas.height = 128;
+        const ctx = shadowCanvas.getContext("2d");
         if (ctx == null) {
             return
         }
@@ -1324,7 +1717,7 @@ export class ThreeWorldRenderer {
         this.playerShadow = new THREE.Mesh(
             new THREE.PlaneGeometry(1.1, 1.1),
             new THREE.MeshBasicMaterial({
-                map: new THREE.CanvasTexture(c),
+                map: new THREE.CanvasTexture(shadowCanvas),
                 transparent: true,
                 depthWrite: false,
                 toneMapped: false
@@ -1468,7 +1861,7 @@ export class ThreeWorldRenderer {
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.ClampToEdgeWrapping;
         tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+        tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
         return tex;
     }
 
@@ -1478,22 +1871,20 @@ export class ThreeWorldRenderer {
         const c = document.createElement("canvas");
         c.width = c.height = size;
         const ctx = c.getContext("2d");
-        if (ctx == null) {
-            return
-        }
-        ctx.fillStyle = "#719b58";
+        if (ctx == null) return;
+
+        ctx.fillStyle = "#6fb84a";
         ctx.fillRect(0, 0, size, size);
 
-        for (let i = 0; i < 1800; i++) {
+        for (let i = 0; i < 1100; i++) {
             const x = Math.random() * size;
             const y = Math.random() * size;
-            const r = 6 + Math.random() * 26;
-            const light = Math.random() > 0.5;
+            const r = 5 + Math.random() * 20;
+            const light = Math.random() > 0.45;
             ctx.fillStyle = light
-                ? `rgba(170,210,110,${0.03 + Math.random() * 0.05})`
-                : `rgba(40,80,40,${0.03 + Math.random() * 0.06})`;
+                ? `rgba(190,235,110,${0.05 + Math.random() * 0.07})`
+                : `rgba(60,140,60,${0.03 + Math.random() * 0.04})`;
 
-            // Se dibuja con wrap para que la textura sea tileable.
             for (const ox of [-size, 0, size]) {
                 for (const oy of [-size, 0, size]) {
                     ctx.beginPath();
@@ -1506,7 +1897,7 @@ export class ThreeWorldRenderer {
         const tex = new THREE.CanvasTexture(c);
         tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
         tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+        tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
         return tex;
     }
 

@@ -87,8 +87,9 @@ export class ParkBench extends WorldObject {
             }
         }
 
-        group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+        this._applyTransform(group);          // pivote = centro real de la huella
+
         group.name = `ParkBench_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);
@@ -151,8 +152,8 @@ export class PicnicTable extends WorldObject {
         crossBar.castShadow = true;
         group.add(crossBar);
 
-        group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+        this._applyTransform(group);
         group.name = `PicnicTable_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);
@@ -271,8 +272,8 @@ export class ParkFountain extends WorldObject {
             this._drops.push({ mesh: drop, phase: (i / 8) * Math.PI * 2 });
         }
 
-        group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+        this._applyTransform(group);
         group.name = `ParkFountain_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);
@@ -283,15 +284,15 @@ export class ParkFountain extends WorldObject {
         const animate = () => {
             this._animRAF = requestAnimationFrame(animate);
             const t = clock.getElapsedTime();
-            
+
             // Pulso del chorro
             const pulse = 1 + Math.sin(t * 4) * 0.08;
             this._jet.scale.set(pulse, 1 + Math.sin(t * 3) * 0.15, pulse);
-            
+
             // Ondas en el agua
             this._water.scale.y = 1 + Math.sin(t * 2) * 0.05;
             this._topWater.scale.y = 1 + Math.sin(t * 2.5) * 0.08;
-            
+
             // Gotas cayendo
             for (const d of this._drops) {
                 const p = ((t * 2 + d.phase) % 1);
@@ -395,8 +396,8 @@ export class PlaygroundSlide extends WorldObject {
         topRail.rotation.z = Math.PI / 2;
         group.add(topRail);
 
-        group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+        this._applyTransform(group);
         group.name = `PlaygroundSlide_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);
@@ -471,8 +472,8 @@ export class ParkSwing extends WorldObject {
             this._seats.push(seatGroup);
         }
 
-        group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+        this._applyTransform(group);
         group.name = `ParkSwing_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);
@@ -545,7 +546,7 @@ export class Gazebo extends WorldObject {
             const angle = (i / this.sides) * Math.PI * 2;
             const px = Math.cos(angle) * (this.radius - 0.15);
             const pz = Math.sin(angle) * (this.radius - 0.15);
-            
+
             const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, pillarH, 8), woodMat);
             pillar.position.set(px, 0.3 + pillarH / 2, pz);
             pillar.castShadow = true;
@@ -579,8 +580,8 @@ export class Gazebo extends WorldObject {
         finial.position.y = 0.3 + pillarH + 1.5 + 0.15;
         group.add(finial);
 
-        group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+        this._applyTransform(group);
         group.name = `Gazebo_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);
@@ -614,7 +615,7 @@ export class FlowerBed extends WorldObject {
         // Borde de piedra
         const borderH = 0.18;
         const borderW = 0.15;
-        
+
         // 4 lados del borde
         const sides = [
             { w: this.width, d: borderW, x: 0, z: this.depth / 2 - borderW / 2 },
@@ -622,7 +623,7 @@ export class FlowerBed extends WorldObject {
             { w: borderW, d: this.depth, x: this.width / 2 - borderW / 2, z: 0 },
             { w: borderW, d: this.depth, x: -this.width / 2 + borderW / 2, z: 0 },
         ];
-        
+
         for (const s of sides) {
             const b = new THREE.Mesh(new THREE.BoxGeometry(s.w, borderH, s.d), stoneMat);
             b.position.set(s.x, borderH / 2, s.z);
@@ -643,16 +644,16 @@ export class FlowerBed extends WorldObject {
         const flowerCount = Math.floor(this.width * this.depth * 4);
         const stemGeo = new THREE.CylinderGeometry(0.01, 0.01, 0.25, 4);
         const headGeo = new THREE.SphereGeometry(0.06, 6, 6);
-        
+
         for (let i = 0; i < flowerCount; i++) {
             const fx = (Math.random() - 0.5) * (this.width - borderW * 3);
             const fz = (Math.random() - 0.5) * (this.depth - borderW * 3);
-            
+
             // Tallo
             const stem = new THREE.Mesh(stemGeo, grassMat);
             stem.position.set(fx, borderH + 0.12, fz);
             group.add(stem);
-            
+
             // Cabeza de flor
             const color = this.flowerColors[Math.floor(Math.random() * this.flowerColors.length)];
             const head = new THREE.Mesh(headGeo, new THREE.MeshStandardMaterial({
@@ -663,8 +664,8 @@ export class FlowerBed extends WorldObject {
             group.add(head);
         }
 
-        group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+        this._applyTransform(group);
         group.name = `FlowerBed_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);
@@ -734,8 +735,8 @@ export class ParkLamp extends WorldObject {
             group.add(light);
         }
 
-        group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+        this._applyTransform(group);
         group.name = `ParkLamp_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);
@@ -784,8 +785,8 @@ export class ParkTrashCan extends WorldObject {
         base.position.y = 0.02;
         group.add(base);
 
-        group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+        this._applyTransform(group);
         group.name = `ParkTrashCan_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);
@@ -883,8 +884,8 @@ export class Statue extends WorldObject {
         plaque.position.set(0, 0.55, 0.46);
         group.add(plaque);
 
-        group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+        this._applyTransform(group);
         group.name = `Statue_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);
@@ -923,7 +924,7 @@ export class ParkPath extends WorldObject {
             const y = Math.random() * size;
             const r = 25 + Math.random() * 35;
             const points = 6 + Math.floor(Math.random() * 3);
-            
+
             ctx.beginPath();
             for (let p = 0; p < points; p++) {
                 const a = (p / points) * Math.PI * 2;
@@ -933,7 +934,7 @@ export class ParkPath extends WorldObject {
                 p === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
             }
             ctx.closePath();
-            
+
             const s = 110 + Math.floor(Math.random() * 60);
             ctx.fillStyle = `rgb(${s}, ${s - 10}, ${s - 20})`;
             ctx.fill();
@@ -966,8 +967,8 @@ export class ParkPath extends WorldObject {
         path.receiveShadow = true;
         group.add(path);
 
-        group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+        this._applyTransform(group);
         group.name = `ParkPath_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);

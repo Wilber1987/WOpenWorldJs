@@ -81,30 +81,6 @@ const addFactory = () => (/** @type {any} */ group) => (/** @type {any} */ geo, 
     parent.add(m);
     return m;
 };
-
-// ============================================================
-// HELPER DE CIERRE — aplica escala y añade a escena
-// (mismo patrón que ModernProp._finishGroup, replicado aquí
-//  para no depender de cambios no aplicados aún en ModernObjects)
-// ============================================================
-/**
- * @param {{ scale: any; centerX: any; centerY: any; rotation: number; x: any; y: any; visual: any; engine: any; rendered: boolean; }} prop
- * @param {{ renderer: { scene: { add: (arg0: any) => void; }; }; }} engine
- * @param {{ scale: { setScalar: (arg0: any) => void; }; position: { set: (arg0: any, arg1: number, arg2: any) => void; }; rotation: { y: any; }; name: string; userData: { worldObject: any; }; }} group
- * @param {any} prefix
- */
-function finishGroup(prop, engine, group, prefix) {
-    group.scale.setScalar(prop.scale);              // metros → tiles
-    group.position.set(prop.centerX, 0, prop.centerY);
-    group.rotation.y = prop.rotation ?? 0;
-    group.name = `${prefix}_${prop.x}_${prop.y}`;
-    group.userData.worldObject = prop;
-    engine.renderer.scene.add(group);
-    prop.visual = group;
-    prop.engine = engine;
-    prop.rendered = true;
-}
-
 // ============================================================
 // DORMITORIO
 // ============================================================

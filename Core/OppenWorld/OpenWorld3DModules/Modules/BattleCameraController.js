@@ -1,6 +1,7 @@
 //@ts-check
 
 /** Presets de cámara disponibles en combate (tecla de acceso rápido entre paréntesis). */
+/**@type {Object.<string, any>} */
 export const BATTLE_CAMERA_PRESETS = Object.freeze({
     third: { label: "Tercera persona", key: "1" },
     isometric: { label: "Isométrica", key: "2" },

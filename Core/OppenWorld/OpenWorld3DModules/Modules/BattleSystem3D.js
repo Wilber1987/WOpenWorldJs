@@ -1,5 +1,10 @@
 //@ts-check
+import { CharacterModel } from "../../../Common/CharacterModel.js";
+import { SkillModel } from "../../../Common/SkillModel.js";
+import { GameMap } from "../../OpenWordModules/Models.js";
+import { GameEngine3D } from "../GameEngine3D.js";
 import { BattleCameraController, BATTLE_CAMERA_PRESETS } from "./BattleCameraController.js";
+import { BattleMenu3D } from "./BattleMenu3D.js";
 
 /** Velocidad de carrera (unidades/seg) al acercarse al enemigo o volver a su sitio. */
 const SKILL_SUPPORT = "SUPPORT";
@@ -28,6 +33,10 @@ const isDead = (c) => Number(c?.Stats?.hp ?? 1) <= 0;
  *   4. Arena neutral (plano) solo si no hay ningún mapa.
  */
 export class BattleSystem3D {
+    /**
+     * @param {GameEngine3D} engine
+     * @param {BattleSystemOptions}  options
+     */
     constructor(engine, options = {}) {
         this.engine = engine;
         this.options = options;
@@ -53,12 +62,24 @@ export class BattleSystem3D {
         this.mapRegistry = new Map();
         this.defaultMap = options.defaultMap ?? "default";
         this.phase = "idle";
+        /**
+         * @type {any[]}
+         */
         this.combatants = [];
+        /**
+         * @type {CharacterModel[]}
+         */
         this.turnOrder = [];
+        /**
+         * @type {any[]}
+         */
         this._roundQueue = [];
         this.currentTurnIndex = 0;
         this.currentCombatant = null;
         this.selectedTarget = null;
+        /**
+         * @type {any[]}
+         */
         this.log = [];
         this.actors = new Map();
         this.pendingAction = null;
@@ -70,7 +91,8 @@ export class BattleSystem3D {
         this._activeMapResource = null;
         this._arenaStage = null;
         this._ownsArenaStage = false;
-        this._menuRoot = null;
+        /** @type {BattleMenu3D | null} */
+        this._menu = null;
         this._cameraUI = null;
         this._uiUserControlled = false;
         this._previousBattleStates = new Map();
@@ -104,6 +126,11 @@ export class BattleSystem3D {
     }
 
     // ------------------------------------------------------------------ inicio
+    /**
+    * @param {CharacterModel[]} party 
+    * @param {CharacterModel[]} enemies 
+    * @param {BattleSystemOptions} options 
+    */    
 
     async startBattle(party = [], enemies = [], options = {}) {
         if (this.isActive) this.endBattle({ restore: false });
@@ -176,7 +203,11 @@ export class BattleSystem3D {
         return this;
     }
 
+    /**
+     * @param {{ cameraPreset?: any; camera?: any; }} options
+     */
     _initialCameraPreset(options) {
+        /**@type {Object.<string, any>} */
         const legacy = { follow: "third", battle: "isometric", cinematic: "isometric" };
         const wanted = options.cameraPreset ?? options.camera?.mode;
         const preset = legacy[wanted] ?? wanted;
@@ -197,7 +228,7 @@ export class BattleSystem3D {
             if (c.Skills.length === 0) c.Skills.unshift({
                 name: "Ataque básico", skillType: "MELE", isMelee: true,
                 isBasicAttack: true, numberTargets: 1, actualCooldown: 0,
-                excute: (user, target) => Math.max(1,
+                excute: (/** @type {{ Stats: { strength: any; }; }} */ user, /** @type {{ Stats: { defense: any; }; }} */ target) => Math.max(1,
                     Number(user?.Stats?.strength ?? 10) -
                     Math.floor(Number(target?.Stats?.defense ?? 0) * 0.35))
             });
@@ -208,7 +239,11 @@ export class BattleSystem3D {
 
     // ------------------------------------------------------------------- mapas
 
-    /** Registra mapas de batalla reutilizables. El factory debe devolver un THREE.Object3D. */
+    /**
+     * Registra mapas de batalla reutilizables. El factory debe devolver un THREE.Object3D.
+     * @param {any} id
+     * @param {{ isObject3D: any; }} factory
+     */
     registerMap(id, factory) {
         if (!id || (!factory?.isObject3D && typeof factory !== "function")) {
             throw new TypeError("registerMap requiere un id y un Object3D o factory.");
@@ -219,18 +254,26 @@ export class BattleSystem3D {
 
     /**
      * @param {any} options
-     * @param {any} gameMap GameMap (normalmente engine.currentMap)
+     * @param {GameMap} gameMap GameMap (normalmente engine.currentMap)
      */
     async _loadBattleMap(options, gameMap) {
         const explicit = options.map ?? options.mapId;
         let map = null;
 
         if (explicit !== undefined && explicit !== null) {
-            map = await this._resolveMapReference(explicit);
+            map = await this._resolveMapReference(explicit.battleMap ?? explicit);
         } else if (gameMap && options.useGameMap !== false) {
-            map = this._buildMapFromGameMap(gameMap);
+            map = this._buildMapFromGameMap(gameMap.battleMap ?? gameMap);
         } else if (this.defaultMap && this.defaultMap !== "default") {
             map = await this._resolveMapReference(this.defaultMap);
+        }
+        if (
+            map &&
+            !map.isObject3D &&
+            Number.isFinite(Number(map.w)) &&
+            Number.isFinite(Number(map.h))
+        ) {
+            map = this._buildMapFromGameMap(map);
         }
 
         if (map?.isObject3D) {
@@ -304,10 +347,16 @@ export class BattleSystem3D {
         return root;
     }
 
-    /** Clona un visual del mundo sin duplicar geometrías/materiales y sin indicadores UI. */
+    /**
+     * Clona un visual del mundo sin duplicar geometrías/materiales y sin indicadores UI.
+     * @param {{ clone: (arg0: boolean) => any; }} source
+     */
     _cloneVisual(source) {
         const copy = source.clone(true);
         copy.visible = true;
+        /**
+         * @type {any[]}
+         */
         const ghosts = [];
         copy.traverse((/** @type {any} */ o) => {
             // Iconos flotantes de interacción ("E") del mundo: no pertenecen al combate.
@@ -351,27 +400,73 @@ export class BattleSystem3D {
      * @param {any} options
      * @param {any} gameMap
      */
+
     _resolveCenter(options, gameMap) {
         const manual = options.x !== undefined || options.z !== undefined;
-        if (manual || !gameMap || options.useGameMap === false || options.map != null) {
-            this.center.set(Number(options.x ?? 0), 0, Number(options.z ?? options.y ?? 0));
+
+        // Si options.map contiene un GameMap, también debe servir como
+        // referencia para calcular el centro del combate.
+        const explicitGameMap =
+            options.map &&
+                !options.map.isObject3D &&
+                Number.isFinite(Number(options.map.w)) &&
+                Number.isFinite(Number(options.map.h))
+                ? options.map
+                : null;
+
+        const map = explicitGameMap ?? gameMap;
+
+        // Un mapa visual externo no tiene coordenadas lógicas de GameMap.
+        const hasExternalVisualMap =
+            options.map != null && !explicitGameMap;
+
+        if (
+            manual ||
+            !map ||
+            options.useGameMap === false ||
+            hasExternalVisualMap
+        ) {
+            this.center.set(
+                Number(options.x ?? 0),
+                0,
+                Number(options.z ?? options.y ?? 0)
+            );
             return;
         }
-        const leader = options.leader ?? this.engine.SelectedCharacter ?? this.combatants.find(c => !c.isEnemy);
-        const start = { x: Number(leader?.x ?? gameMap.spawnX ?? gameMap.w / 2), z: Number(leader?.y ?? gameMap.spawnY ?? gameMap.h / 2) };
+
+        const leader =
+            options.leader ??
+            this.engine.SelectedCharacter ??
+            this.combatants.find(c => !c.isEnemy);
+
+        const start = {
+            x: Number(leader?.x ?? map.spawnX ?? map.w / 2),
+            z: Number(leader?.y ?? map.spawnY ?? map.h / 2)
+        };
+
         const allies = this.combatants.filter(c => !c.isEnemy).length;
         const foes = this.combatants.filter(c => c.isEnemy).length;
         const spacing = Number(this.battleOptions.spacing ?? 2.2);
+
         const halfX = 3.2 + 1.5;
         const halfZ = Math.max(allies, foes, 1) * spacing / 2 + 1;
-        const free = this._findOpenCenter(gameMap, start, halfX, halfZ);
+
+        const free = this._findOpenCenter(map, start, halfX, halfZ);
+
         this.center.set(free.x, 0, free.z);
         this.center.y = this._groundY(free.x, free.z);
     }
 
-    /** Busca (en anillos alrededor de `start`) la primera zona sin objetos bloqueantes. */
+
+    /**
+     * Busca (en anillos alrededor de `start`) la primera zona sin objetos bloqueantes.
+     * @param {{ objects: any; w: number; h: number; }} map
+     * @param {{ x: any; z: any; }} start
+     * @param {number} halfX
+     * @param {number} halfZ
+     */
     _findOpenCenter(map, start, halfX, halfZ) {
-        const clamp = (v, half, max) => max <= half * 2 ? max / 2 : Math.max(half, Math.min(max - half, v));
+        const clamp = (/** @type {number} */ v, /** @type {number} */ half, /** @type {number} */ max) => max <= half * 2 ? max / 2 : Math.max(half, Math.min(max - half, v));
         const objects = (map.objects ?? []).filter((/** @type {any} */ o) => o?.blocksMovement && typeof o.occupies === "function");
         const blockedAt = (/** @type {number} */ cx, /** @type {number} */ cz) => {
             if (cx - halfX < 0 || cz - halfZ < 0 || cx + halfX >= map.w || cz + halfZ >= map.h) return true;
@@ -399,7 +494,11 @@ export class BattleSystem3D {
         return first;
     }
 
-    /** Altura del terreno caminable en (x, z) del mundo; 0 si no hay. */
+    /**
+     * Altura del terreno caminable en (x, z) del mundo; 0 si no hay.
+     * @param {number} x
+     * @param {number} z
+     */
     _groundY(x, z) {
         try { return Number(this.renderer.getGroundHeight?.(x, z) ?? 0) || 0; } catch { return 0; }
     }
@@ -426,13 +525,21 @@ export class BattleSystem3D {
         this._keyLight.target.updateMatrixWorld();
     }
 
-    /** Giro correctivo (`model3d.rotationY`) del modelo, igual que en el mundo. */
+    /**
+     * Giro correctivo (`model3d.rotationY`) del modelo, igual que en el mundo.
+     * @param {{ model3d: any; }} character
+     */
     _modelOffset(character) {
         const raw = character?.model3d;
         return raw && typeof raw === "object" && typeof raw.rotationY === "number" ? raw.rotationY : 0;
     }
 
-    /** Yaw (radianes) para que un modelo mire de `from` a `to`. */
+    /**
+     * Yaw (radianes) para que un modelo mire de `from` a `to`.
+     * @param {{ x: number; z: number; }} from
+     * @param {{ x: number; z: number; }} to
+     * @param {any} character
+     */
     _yawTo(from, to, character) {
         return Math.atan2(to.x - from.x, to.z - from.z) + this._modelOffset(character);
     }
@@ -463,6 +570,9 @@ export class BattleSystem3D {
         }
     }
 
+    /**
+     * @param {{ model3d: any; Name: any; _battlePosition: any; _battleYaw: any; }} character
+     */
     async _createActor(character, token = this._battleToken) {
         const manager = this.renderer.model3d;
         const config = manager.normalizeConfig(character.model3d);
@@ -562,7 +672,10 @@ export class BattleSystem3D {
         }
     }
 
-    /** Deja al combatiente exactamente en su sitio y orientación de formación (sin deriva entre turnos). */
+    /**
+     * Deja al combatiente exactamente en su sitio y orientación de formación (sin deriva entre turnos).
+     * @param {{ _battlePosition: any; _battleYaw: any; }} character
+     */
     _snapToHome(character) {
         const root = this.actors.get(character)?.root;
         if (!root || !character._battlePosition) return;
@@ -570,14 +683,25 @@ export class BattleSystem3D {
         root.rotation.y = character._battleYaw;
     }
 
+    /**
+     * @param {string[]} args
+     */
     _debug(...args) {
         if (this.battleOptions?.debug) console.log("[BattleSystem3D]", ...args);
     }
 
+    /**
+     * @param {CharacterModel} actor
+     */
     _runEnemyTurn(actor) {
         const ready = actor.Skills.filter((/** @type {any} */ s) => !(s.actualCooldown > 0));
-        // Cura solo si algún compañero está por debajo del 50 % de vida; si no, ataca.
-        const hurt = this._poolFor(actor, { skillType: SKILL_SUPPORT }).filter(c => c.Stats.hp / Math.max(1, c.Stats.maxHp) < 0.5);
+        // Cura solo si algún compañero está por debajo del 50 % de vida y existe una skill de soporte; si no, ataca.
+        const supportSkill = actor.Skills.filter( skill => skill.skillType == SKILL_SUPPORT)
+        let hurt = []
+        if (supportSkill.length > 0) {
+            hurt = this._poolFor(actor,supportSkill[0]).filter(c => c.Stats.hp / Math.max(1, c.Stats.maxHp) < 0.5);
+        }
+       
         const skill = (hurt.length ? ready.find((/** @type {any} */ s) => this._isSupport(s)) : null)
             ?? ready.find((/** @type {any} */ s) => !this._isSupport(s)) ?? actor.Skills[0];
         const pool = skill ? this._poolFor(actor, skill) : [];
@@ -603,21 +727,34 @@ export class BattleSystem3D {
 
     // ----------------------------------------------------------------- acciones
 
+    /**
+     * @param {SkillModel} skill
+     */
     _isMelee(skill) {
         return skill.skillType === "MELE" || skill.skillType === "melee" || skill.isMelee === true;
     }
 
-    /** SUPPORT: solo afecta a aliados del usuario (curas, buffs). Cualquier otro tipo ataca a enemigos. */
+    /**
+     * SUPPORT: solo afecta a aliados del usuario (curas, buffs). Cualquier otro tipo ataca a enemigos.
+     * @param {SkillModel} skill
+     */
     _isSupport(skill) {
         return String(skill?.skillType ?? "").toUpperCase() === SKILL_SUPPORT;
     }
 
-    /** `numberTargets` negativo (-1) = habilidad en área: se señala a uno y afecta a todo el grupo válido. */
+    /**
+     * `numberTargets` negativo (-1) = habilidad en área: se señala a uno y afecta a todo el grupo válido.
+     * @param {{ numberTargets: any; }} skill
+     */
     _isAreaSkill(skill) {
         return Number(skill?.numberTargets) < 0;
     }
 
-    /** Combatientes vivos que la habilidad puede alcanzar: SUPPORT → aliados (incluido el usuario); resto → enemigos. */
+    /**
+     * Combatientes vivos que la habilidad puede alcanzar: SUPPORT → aliados (incluido el usuario); resto → enemigos.
+     * @param {{ isEnemy: any; }} user
+     * @param {SkillModel} skill
+     */
     _poolFor(user, skill) {
         const support = this._isSupport(skill);
         return this.combatants.filter(c => !isDead(c) && (support ? c.isEnemy === user.isEnemy : c.isEnemy !== user.isEnemy));
@@ -626,6 +763,8 @@ export class BattleSystem3D {
     /**
      * Cuántos objetivos hay que marcar: `numberTargets` limitado a los que existen
      * (75 con dos enemigos = 2). En área basta con señalar uno.
+     * @param {{ numberTargets: any; }} skill
+     * @param {string | any[]} pool
      */
     _requiredTargets(skill, pool) {
         if (!pool.length) return 0;
@@ -638,6 +777,8 @@ export class BattleSystem3D {
      * Estado/clip 3D de la habilidad: `animationState` (override) > `Animation3DName`
      * (SkillModel) > "attack". Las de soporte prueban antes support/cast/heal si el modelo los tiene.
      * Si el GLB no trae ese clip se intenta "attack".
+     * @param {{ animationState: any; Animation3DName: any; }} skill
+     * @param {{ hasState: (arg0: string) => unknown; }} actor
      */
     _resolveSkillState(skill, actor) {
         let wanted = skill.animationState ?? skill.Animation3DName ?? "attack";
@@ -652,6 +793,9 @@ export class BattleSystem3D {
      * Ejecuta una habilidad. `target` puede ser un combatiente o una lista (la selección hecha por el
      * jugador). Los objetivos se validan contra el pool de la habilidad (SUPPORT→aliados, resto→enemigos).
      * Con un solo objetivo y `numberTargets > 1` se completa automáticamente (IA / llamadas externas).
+     * @param {CharacterModel} user
+     * @param {SkillModel} skill
+     * @param {any[]} target
      */
     useSkill(user, skill, target) {
         if (!this.isActive || this._result || this.pendingAction || user !== this.currentCombatant || !skill || !target) return false;
@@ -661,6 +805,9 @@ export class BattleSystem3D {
         const given = (Array.isArray(target) ? target : [target]).filter((c, i, list) => pool.includes(c) && list.indexOf(c) === i);
         if (!given.length) return false;
 
+        /**
+         * @type {any[]}
+         */
         let targets;
         if (this._isAreaSkill(skill)) {
             targets = [...given, ...pool.filter(c => !given.includes(c))];
@@ -695,7 +842,7 @@ export class BattleSystem3D {
             home: (user._battlePosition ?? actor?.root.position ?? new this.THREE.Vector3()).clone()
         };
         if (melee) this._setActorState(user, "walk");
-        this._debug("useSkill", { user: user.Name, ally: !user.isEnemy, skill: skill.name, support, targets: targets.map(t => t.Name), state: stateName, melee, clip: clipDuration, attackDuration: this.pendingAction.attackDuration });
+        //this._debug("useSkill", { user: user.Name, ally: !user.isEnemy, skill: skill.name, support, targets: targets.map(t => t.Name), state: stateName, melee, clip: clipDuration, attackDuration: this.pendingAction.attackDuration });
         this._log(`${user.Name ?? "Combatiente"} usa ${skill.name ?? "un ataque"}.`);
         this._emit("onAction", { user, skill, targets });
         this._renderInteractionMenu();
@@ -786,13 +933,14 @@ export class BattleSystem3D {
         this.pendingAction = null;
         if (a) this._snapToHome(a.user);
         if (a && !isDead(a.user)) this._setActorState(a.user, "battle");
-        this._debug("finishAction", a?.user?.Name);
+        //this._debug("finishAction", a?.user?.Name);
         if (this._checkBattleEnd()) this.endTurn();
     }
 
     /**
      * Habilidades SUPPORT: `skill.SupportSkill(...targets)` modifica a los aliados (curas, buffs).
      * La vida se limita a `maxHp` y se muestra el número de curación real sobre cada aliado.
+     * @param {{ applied?: any; user?: any; skill?: any; targets?: any; }} action
      */
     _applySupport(action) {
         const { user, skill, targets } = action;
@@ -819,6 +967,9 @@ export class BattleSystem3D {
         this._renderInteractionMenu();
     }
 
+    /**
+     * @param {{ user?: any; skill?: any; targets?: any; target?: any; actor?: any; targetActor?: any; stateName?: any; melee?: boolean; support?: any; phase?: string; elapsed?: number; attackElapsed?: number; recoverElapsed?: number; attackDuration?: number; hitAt?: number; applied?: any; attackStarted?: boolean; home?: any; }} action
+     */
     _applyDamage(action) {
         if (action.support) return this._applySupport(action);
         const { user, skill, targets } = action;
@@ -863,25 +1014,29 @@ export class BattleSystem3D {
     /** Textura radial suave (destello del golpe). */
     _getFlashTexture() {
         if (this._flashTexture) return this._flashTexture;
-        const c = document.createElement("canvas");
-        c.width = c.height = 128;
-        const g = c.getContext("2d");
+        const flashCanvas = document.createElement("canvas");
+        flashCanvas.width = flashCanvas.height = 128;
+        const g = flashCanvas.getContext("2d");
         const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
         grad.addColorStop(0, "rgba(255,255,255,1)");
         grad.addColorStop(0.25, "rgba(255,220,150,0.85)");
         grad.addColorStop(1, "rgba(255,120,40,0)");
         g.fillStyle = grad;
         g.fillRect(0, 0, 128, 128);
-        this._flashTexture = new this.THREE.CanvasTexture(c);
+        this._flashTexture = new this.THREE.CanvasTexture(flashCanvas);
         return this._flashTexture;
     }
 
-    /** Sprite con el número de daño. */
+    /**
+     * Sprite con el número de daño.
+     * @param {string} text
+     * @param {string | CanvasGradient | CanvasPattern} color
+     */
     _makeDamageSprite(text, color) {
         const T = this.THREE;
-        const c = document.createElement("canvas");
-        c.width = 256; c.height = 128;
-        const g = c.getContext("2d");
+        const damageCanvas = document.createElement("canvas");
+        damageCanvas.width = 256; damageCanvas.height = 128;
+        const g = damageCanvas.getContext("2d");
         g.font = "900 88px system-ui, Arial, sans-serif";
         g.textAlign = "center"; g.textBaseline = "middle";
         g.lineJoin = "round";
@@ -889,7 +1044,7 @@ export class BattleSystem3D {
         g.strokeText(text, 128, 66);
         g.fillStyle = color;
         g.fillText(text, 128, 66);
-        const texture = new T.CanvasTexture(c);
+        const texture = new T.CanvasTexture(damageCanvas);
         texture.colorSpace = T.SRGBColorSpace ?? texture.colorSpace;
         const material = new T.SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false });
         const sprite = new T.Sprite(material);
@@ -897,9 +1052,15 @@ export class BattleSystem3D {
         return sprite;
     }
 
-    /** Clona (una vez) los materiales del actor para poder teñirlos sin afectar a otros modelos. */
+    /**
+     * Clona (una vez) los materiales del actor para poder teñirlos sin afectar a otros modelos.
+     * @param {{ _battleFlash: any[]; model: { traverse: (arg0: (o: any) => void) => void; }; }} instance
+     */
     _prepareFlash(instance) {
         if (instance._battleFlash) return instance._battleFlash;
+        /**
+         * @type {{ mat: any; color: any; intensity: any; }[]}
+         */
         const list = [];
         instance.model.traverse((/** @type {any} */ o) => {
             if (!o.isMesh) return;
@@ -944,6 +1105,9 @@ export class BattleSystem3D {
 
             // Chispas.
             const sparkGeo = new T.SphereGeometry(0.045 * Math.max(0.8, h / 1.6), 6, 6);
+            /**
+             * @type {{ mesh: any; mat: any; v: any; }[]}
+             */
             const sparks = [];
             const count = killed ? 18 : 12;
             for (let i = 0; i < count; i++) {
@@ -1067,7 +1231,10 @@ export class BattleSystem3D {
 
     // --------------------------------------------------------------------- cámara
 
-    /** Calcula la pose (focus, yaw, pitch, distance, fov) de un preset para el estado actual. */
+    /**
+     * Calcula la pose (focus, yaw, pitch, distance, fov) de un preset para el estado actual.
+     * @param {string} preset
+     */
     _computeCameraPose(preset) {
         const T = this.THREE;
         const deg = T.MathUtils.degToRad;
@@ -1120,6 +1287,9 @@ export class BattleSystem3D {
         return true;
     }
 
+    /**
+     * @param {string | number} mode
+     */
     setCameraMode(mode) {
         const legacy = { follow: "third", battle: "isometric", cinematic: "isometric" };
         // @ts-ignore
@@ -1128,7 +1298,13 @@ export class BattleSystem3D {
         if (BATTLE_CAMERA_PRESETS[preset]) return this.setCameraPreset(preset);
         return false; // "free": la cámara ya es libre en cuanto el usuario la mueve.
     }
+    /**
+     * @param {number} yaw
+     */
     rotateCamera(yaw, pitch = 0) { this.camera.rotate(yaw, pitch); }
+    /**
+     * @param {number} factor
+     */
     zoomCamera(factor) { this.camera.zoom(factor); }
 
     _createCameraControls() {
@@ -1175,82 +1351,37 @@ export class BattleSystem3D {
     _createInteractionMenu() {
         const host = this.engine.canvas?.parentElement ?? this.engine.canvas;
         if (!host || typeof document === "undefined") return;
-        const root = document.createElement("div");
-        root.style.cssText = "position:absolute;z-index:20;left:16px;bottom:16px;min-width:260px;max-width:min(420px,90%);padding:14px;border:1px solid #ffffff55;border-radius:12px;background:#10131bea;color:#fff;font:14px system-ui;box-shadow:0 8px 30px #0008";
-        root.innerHTML = '<div data-battle-title style="font-weight:700;margin-bottom:8px">Combate</div><div data-battle-target style="margin-bottom:8px;color:#cbd5e1">Selecciona un objetivo</div><div data-battle-actions style="display:flex;flex-wrap:wrap;gap:6px"></div><div data-battle-log style="margin-top:8px;max-height:72px;overflow:auto;color:#cbd5e1;font-size:12px"></div>';
         if (getComputedStyle(host).position === "static") host.style.position = "relative";
-        host.appendChild(root);
-        this._menuRoot = root;
+        this._menu?.destroy();
+        this._menu = new BattleMenu3D(this, host);
     }
 
     _renderInteractionMenu(detail = {}) {
-        const root = this._menuRoot;
-        if (!root) return;
-        const actions = root.querySelector("[data-battle-actions]");
-        const title = root.querySelector("[data-battle-title]");
-        const targetLabel = root.querySelector("[data-battle-target]");
-        if (!actions || !title || !targetLabel) return;
-        actions.replaceChildren();
-        if (!this.isActive || this.phase !== "player-turn") {
-            const ended = { victory: "¡Victoria!", defeat: "Derrota", draw: "Empate" }[/** @type {"victory"} */(this.phase)];
-            title.textContent = !this.isActive ? "Combate finalizado"
-                : ended ?? (this.phase === "action" ? `${this.currentCombatant?.Name ?? "Combatiente"} actúa...` : "Turno enemigo...");
-            targetLabel.textContent = "";
-            const log = root.querySelector("[data-battle-log]");
-            if (log) log.textContent = this.log.slice(-3).join(" · ");
-            return;
-        }
-        const actor = /** @type {any} */ (detail).actor ?? this.currentCombatant;
-        const addButton = (/** @type {string} */ label, /** @type {() => void} */ handler, disabled = false, background = "#334155", tooltip = "") => {
-            const b = document.createElement("button");
-            b.type = "button"; b.textContent = label; b.disabled = disabled; b.title = tooltip;
-            b.style.cssText = `border:0;border-radius:7px;padding:8px 11px;background:${background};color:white;cursor:${disabled ? "not-allowed" : "pointer"};opacity:${disabled ? 0.5 : 1}`;
-            b.addEventListener("click", handler); actions.appendChild(b);
-        };
-        const t = this._targeting;
-        if (t) {
-            // Fase de selección: se marcan objetivos con clic en el escenario o con estos botones.
-            const side = this._isSupport(t.skill) ? "aliado" : "enemigo";
-            title.textContent = `${actor?.Name ?? "Aliado"} · ${t.skill.name ?? "Habilidad"}`;
-            targetLabel.textContent = t.area
-                ? `Área: señala un ${side} y afectará a todos (${t.pool.length}).`
-                : `Elige ${t.need} ${side}${t.need > 1 ? "s" : ""}: ${t.picked.length}/${t.need}` +
-                  (t.picked.length ? ` — ${t.picked.map(c => c.Name ?? "?").join(", ")}` : "");
-            for (const c of t.pool) {
-                const on = t.picked.includes(c);
-                addButton(`${on ? "✔ " : ""}${c.Name ?? (c.isEnemy ? "Enemigo" : "Aliado")}`, () => this.toggleTarget(c), false, on ? "#b45309" : "#334155");
-            }
-            addButton("Cancelar (Esc)", () => this.cancelTargeting(), false, "#7f1d1d");
-        } else {
-            title.textContent = `Turno de ${actor?.Name ?? "Aliado"}`;
-            targetLabel.textContent = "Elige una habilidad";
-            for (const skill of actor?.Skills ?? []) {
-                const pool = this._poolFor(actor, skill);
-                const need = this._requiredTargets(skill, pool);
-                const icon = this._isSupport(skill) ? "✚" : this._isMelee(skill) ? "⚔" : "➶";
-                const suffix = this._isAreaSkill(skill) ? " (área)" : need > 1 ? ` (×${need})` : "";
-                addButton(`${icon} ${skill.name ?? "Habilidad"}${suffix}`, () => this.beginTargeting(skill, actor),
-                    Number(skill.actualCooldown ?? 0) > 0 || !pool.length,
-                    this._isSupport(skill) ? "#166534" : "#334155",
-                    `${this._isSupport(skill) ? "Soporte: solo aliados" : "Ataque: solo enemigos"}`);
-            }
-        }
-        const log = root.querySelector("[data-battle-log]");
-        if (log) log.textContent = this.log.slice(-3).join(" · ");
+        this._menu?.render(detail);
     }
 
+    /**
+     * @param {string} message
+     */
     _log(message) {
         this.log.push(message);
         this._emit("onLog", { message, log: this.log });
-        if (this._menuRoot) this._renderInteractionMenu();
+        this._renderInteractionMenu();
     }
 
+    /**
+     * @param {string} name
+     * @param {{ combatants?: any[]; character?: any; reason?: string; error?: unknown; actor?: any; turnOrder?: CharacterModel[]; index?: number; skills?: any; targets?: any[]; allies?: any[]; user?: any; skill?: any; target?: any; amount?: number; hp?: any; damage?: number; result?: string; message?: any; log?: any[]; pool?: any[]; need?: number; }} detail
+     */
     _emit(name, detail) {
         const callback = this.battleOptions?.[name];
         if (typeof callback === "function") callback(detail, this);
         this.engine.view?.dispatchEvent?.(new CustomEvent(`battle3d:${name.slice(2).toLowerCase()}`, { detail }));
     }
 
+    /**
+     * @param {any} target
+     */
     selectTarget(target) {
         if (this._targeting) return this.toggleTarget(target);
         if (this.combatants.includes(target) && !isDead(target)) {
@@ -1266,6 +1397,7 @@ export class BattleSystem3D {
     /**
      * El jugador eligió una habilidad: empieza la selección de objetivos. Se dispara sola al
      * completar `numberTargets` (o todos los válidos si hay menos). En área basta señalar uno.
+     * @param {SkillModel} skill
      */
     beginTargeting(skill, user = this.currentCombatant) {
         if (!this.isActive || this._result || this.pendingAction || this.phase !== "player-turn") return false;
@@ -1283,7 +1415,10 @@ export class BattleSystem3D {
         return true;
     }
 
-    /** Marca o desmarca un objetivo; al completar la selección lanza la habilidad. */
+    /**
+     * Marca o desmarca un objetivo; al completar la selección lanza la habilidad.
+     * @param {any} character
+     */
     toggleTarget(character) {
         const t = this._targeting;
         if (!t || !t.pool.includes(character) || isDead(character)) return false;
@@ -1330,6 +1465,9 @@ export class BattleSystem3D {
         this._refreshMarkers();
     }
 
+    /**
+     * @param {{ isEnemy: any; }} character
+     */
     _ensureMarker(character) {
         let marker = this._markers.get(character);
         if (marker) return marker;
@@ -1428,7 +1566,7 @@ export class BattleSystem3D {
             ndc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
             raycaster.setFromCamera(ndc, this.camera.camera);
             const proxies = t.pool.map(c => this._hitProxies.get(c)).filter(Boolean);
-            const hit = raycaster.intersectObjects(/** @type {any[]} */ (proxies), false)[0];
+            const hit = raycaster.intersectObjects(/** @type {any[]} */(proxies), false)[0];
             return hit?.object.userData.battleHit ?? null;
         };
         const onDown = (/** @type {PointerEvent} */ e) => { if (e.button === 0) down = { x: e.clientX, y: e.clientY }; };
@@ -1470,6 +1608,9 @@ export class BattleSystem3D {
 
     // --------------------------------------------------------------------- update
 
+    /**
+     * @param {number} dt
+     */
     update(dt) {
         if (!this.isActive) return;
         for (const instance of this.actors.values()) instance.update(dt);
@@ -1578,8 +1719,8 @@ export class BattleSystem3D {
         this.scene.background = this._defaultBackground;
         this.scene.fog = null;
         this.camera.end(restore);
-        this._menuRoot?.remove();
-        this._menuRoot = null;
+        this._menu?.destroy();
+        this._menu = null;
         this._cameraUI?.remove();
         this._cameraUI = null;
         if (this.engine.TimeSystem && this._previousTimeEnabled !== undefined) {
@@ -1603,3 +1744,60 @@ export class BattleSystem3D {
         this.scene.remove(this.group);
     }
 }
+
+
+/**
+ * @typedef {Object} BattleCameraOptions
+ * @property {"third" | "isometric" | "topdown" | "follow" | "battle" | "cinematic"} [mode] Modo inicial de cámara (se normaliza a un preset válido).
+ * @property {number} [yaw] Ángulo horizontal inicial en radianes.
+ * @property {number} [pitch] Ángulo de inclinación inicial en radianes.
+ * @property {number} [distance] Distancia inicial de la cámara.
+ */
+
+/**
+ * @typedef {Object} BattleArenaFactoryContext
+ * @property {GameEngine3D} engine Instancia del motor 3D.
+ * @property {any} scene Escena de batalla (`THREE.Scene`).
+ * @property {any} center Centro calculado del escenario (`THREE.Vector3`).
+ */
+
+/**
+ * @typedef {Object} BattleMapFactoryContext
+ * @property {GameEngine3D} engine Instancia del motor 3D.
+ * @property {any} THREE Espacio de nombres de Three.js.
+ * @property {any} scene Escena de batalla (`THREE.Scene`).
+ */
+
+/**
+ * @typedef {Object} BattleSystemOptions
+ * @property {string | number | any | ((ctx: BattleMapFactoryContext) => any | Promise<any>)} [map] Mapa de batalla: id registrado, ruta `.glb`/`.gltf`, `Object3D`, `GameMap` o función factory.
+ * @property {string | number} [mapId] Id alternativo de mapa registrado en `mapRegistry`.
+ * @property {GameMap | any} [gameMap] Mapa lógico/del mundo de referencia (por defecto `engine.currentMap`).
+ * @property {boolean} [useGameMap=true] Si es `false`, ignora `gameMap` al resolver el escenario y el centro.
+ * @property {string} [defaultMap="default"] Id registrado o ruta GLB por defecto cuando no hay mapa explícito ni `gameMap`.
+ * @property {(ctx: BattleArenaFactoryContext) => any | Promise<any>} [arenaFactory] Factory opcional para añadir elementos extra a la escena de batalla.
+ * @property {string | number} [backgroundColor="#111827"] Color de fondo por defecto de la escena de batalla.
+ * @property {number} [x] Coordenada X manual para forzar el centro del campo de batalla.
+ * @property {number} [y] Coordenada Y usada como fallback para Z cuando se fuerza un centro manual.
+ * @property {number} [z] Coordenada Z manual para forzar el centro del campo de batalla.
+ * @property {number} [spacing=2.2] Separación vertical/en fila entre combatientes del mismo bando.
+ * @property {number} [characterHeight=1.8] Altura por defecto aplicada al crear modelos 3D de combatientes si no define una propia.
+ * @property {boolean} [lockRootMotion=true] Si es `false`, no bloquea el desplazamiento X/Z de raíz en las animaciones.
+ * @property {boolean} [autoClose=true] Si es `false`, no cierra automáticamente la batalla tras terminar (`_endTimer`).
+ * @property {boolean} [debug=false] Habilita logs de depuración en consola (`_debug`).
+ * @property {"third" | "isometric" | "topdown" | "follow" | "battle" | "cinematic"} [cameraPreset] Preset inicial de cámara (tiene prioridad sobre `camera.mode`).
+ * @property {BattleCameraOptions} [camera] Ajustes iniciales de cámara.
+ * @property {any} [leader] Combatiente de referencia para calcular el centro cuando no se especifica `x`/`z`.
+ * @property {(detail: { combatants: any[] }, battle: BattleSystem3D) => void} [onStart] Callback al iniciar la batalla.
+ * @property {(detail: { character: any, reason: "missing-model3d-url" | "load-failed", error?: unknown }, battle: BattleSystem3D) => void} [onMissingModel] Callback cuando falta o falla la carga del modelo 3D de un combatiente.
+ * @property {(detail: { actor: any, turnOrder: any[], index: number }, battle: BattleSystem3D) => void} [onTurn] Callback al comenzar el turno de un combatiente.
+ * @property {(detail: { actor: any, skills: any[], targets: any[], allies: any[] }, battle: BattleSystem3D) => void} [onPlayerTurn] Callback al iniciar el turno de un aliado.
+ * @property {(detail: { user: any, skill: any, targets: any[] }, battle: BattleSystem3D) => void} [onAction] Callback al lanzar una habilidad.
+ * @property {(detail: { user: any, target: any, skill: any, amount: number, hp: number }, battle: BattleSystem3D) => void} [onSupport] Callback al aplicar una habilidad de soporte/curación.
+ * @property {(detail: { user: any, target: any, skill: any, damage: number, hp: number }, battle: BattleSystem3D) => void} [onDamage] Callback al aplicar daño a un objetivo.
+ * @property {(detail: { result: string, combatants: any[] }, battle: BattleSystem3D) => void} [onEnd] Callback al resolverse el resultado de la batalla (`victory`, `defeat` o `draw`).
+ * @property {(detail: { message: string, log: string[] }, battle: BattleSystem3D) => void} [onLog] Callback cada vez que se añade una entrada al registro de combate.
+ * @property {(detail: { target: any }, battle: BattleSystem3D) => void} [onTarget] Callback al seleccionar o marcar un objetivo.
+ * @property {(detail: { user: any, skill: any, pool: any[], need: number }, battle: BattleSystem3D) => void} [onTargeting] Callback al entrar en modo de selección de objetivos.
+ * @property {(detail: { combatants: any[] }, battle: BattleSystem3D) => void} [onClose] Callback al cerrar y limpiar la batalla.
+ */

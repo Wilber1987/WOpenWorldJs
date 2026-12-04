@@ -226,8 +226,8 @@ export class StreetSign extends WorldObject {
         group.add(backPanel);
 
         // --- POSICIÓN FINAL ---
-        group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+this._applyTransform(group);
 
         engine.renderer.scene.add(group);
         this.AsingProps(group, engine, true);
@@ -380,8 +380,8 @@ export class TrafficLight extends WorldObject {
         }
 
         // --- POSICIÓN FINAL ---
-        group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+this._applyTransform(group);
 
         engine.renderer.scene.add(group);
         this.AsingProps(group, engine, true);
@@ -559,8 +559,8 @@ export class Manhole extends WorldObject {
         group.add(mesh);
 
         // --- POSICIÓN FINAL ---
-        group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+        group.position.y = 0;
+this._applyTransform(group);
 
         engine.renderer.scene.add(group);
         this.AsingProps(group, engine, true);

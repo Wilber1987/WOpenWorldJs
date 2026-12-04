@@ -30,6 +30,8 @@ export class CharacterModel {
          * @type {MapData[]}
          */
         this.MapData = props?.MapData ?? []
+         /**@type {String} */
+        this.CharacterIcon = props?.CharacterIcon ?? "./avatar.png";
         //Object.assign(this, props);
         // @ts-ignore
         /**@type {String} */
@@ -144,7 +146,7 @@ export class CharacterModel {
         this.width = props?.width ?? 1;
 
         /**@type {Number} */
-        this.height = props?.height ?? (this.isFemale ? 1.8 : 2);
+        this.height = props?.height ?? (this.isFemale ? 1.9 : 2);
 
         //** @type {number | undefined} */
         //this.tileHeight = props?.height ?? (this.isFemale ? 2.9 : 3);

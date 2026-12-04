@@ -35,6 +35,7 @@ export class SkillModel {
         this.icon = `./Media/assets/sprites/skills/${props.icon ?? "basic_attack"}.png`;
         this.actualCooldown = 0;
         // FIX: antes `this.cooldown ?? 0` (siempre 0): ignoraba props.cooldown.
+        /**@type {Number} */
         this.cooldown = props.cooldown ?? 0;
 
         /**
@@ -91,10 +92,18 @@ export class SkillModel {
          * @type {number|undefined}
          */
         this.animationPauseEnd = props.animationPauseEnd;
+        /**
+         * @type {any}
+         */
+        this.animationDuration = undefined;
+
     }
 
     get isSupport() {
         return this.skillType == SkillsType.SUPPORT;
+    }
+    get isMelee() {
+        return this.skillType == SkillsType.MELE;
     }
 
     excute(

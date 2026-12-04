@@ -900,8 +900,8 @@ export class CastleMoat extends CastlePiece {
             0, 0, -this.h / 2);
 
         group.position.set(this.centerX, 0, this.centerY);
-            //group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+            //group.position.y = 0;
+this._applyTransform(group);
         group.name = `CastleMoat_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);
@@ -934,8 +934,8 @@ export class CastleBridge extends CastlePiece {
             0, 0.55, -this.h / 2);
 
         group.position.set(this.centerX, 0, this.centerY);
-            //group.position.set(this.x + this.w / 2, 0, this.y + this.h / 2);
-        group.rotation.y = this.rotation ?? 0;
+            //group.position.y = 0;
+this._applyTransform(group);
         group.name = `CastleBridge_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);
