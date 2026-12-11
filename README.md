@@ -55,7 +55,7 @@ import { Dana } from "./Characters/Dana.js";
 import { saveSystem } from "./WOpenWorldJs/Core/SaveSystem.js";
 
 // Escena inicial
-vnEngine.defineScene('start', [
+oppenWorldEngine.vnEngine.defineScene('start', [
   Scene.Show("main_background"),
   Flow.Choice([
     Flow.Action("New Game", [Flow.Jump("Home")], { typeMenu: "MENU" }),
@@ -89,7 +89,7 @@ export const Dana = new DanaModel();
 Uso en escenas
 
 ```javascript
-vnEngine.defineScene('Dana_Home_0', [
+oppenWorldEngine.vnEngine.defineScene('Dana_Home_0', [
   Scene.Show("home/home_day", "house_ambience"),
   Dana.Show("Happy"), // Muestra a Dana con estado feliz
   Dana.Say("¿Otra vez perdiendo el tiempo?"),
@@ -129,7 +129,7 @@ function HomeStreetRandomEvent() {
 }
 
 // Escena principal de 'Home'
-vnEngine.defineScene('Home',
+oppenWorldEngine.vnEngine.defineScene('Home',
   RoomScene.Go("home/home_day", [
     HomeStreetRandomEvent,
     Dialogue.Say("Narrador", "Has llegado a casa. ¿A dónde deseas ir?")
@@ -256,7 +256,7 @@ RoomScene.Go(...)  - Mapas con opciones posicionadas
 Ejemplo Completo de una Escena Dinámica
 
 ```javascript
-vnEngine.defineScene('Kitchen_Dana_01', [
+oppenWorldEngine.vnEngine.defineScene('Kitchen_Dana_01', [
   Scene.Show("home/kitchen_day", "kitchen_ambience"),
   Dialogue.Say("Narrador", "El aroma del caldo recién hecho llena la cocina..."),
   Dana.Show("Cooking"),

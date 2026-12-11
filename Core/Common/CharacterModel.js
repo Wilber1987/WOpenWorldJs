@@ -1,7 +1,6 @@
 //@ts-check
 
 import { AssetPreloader } from "../OppenWorld/OpenWorld3DModules/Characters/AssetPreloader.js";
-import { vnEngine } from "../VisualNovel/VisualNovelEngine.js";
 import { Character, Dialogue, Flow } from "../VisualNovel/VisualNovelModules.js";
 import { CharacterRegistry } from "./CharacterRegistry.js";
 import { SkillModel } from "./SkillModel.js";
@@ -30,7 +29,7 @@ export class CharacterModel {
          * @type {MapData[]}
          */
         this.MapData = props?.MapData ?? []
-         /**@type {String} */
+        /**@type {String} */
         this.CharacterIcon = props?.CharacterIcon ?? "./avatar.png";
         //Object.assign(this, props);
         // @ts-ignore
@@ -242,6 +241,12 @@ export class CharacterModel {
          */
         this._model3dInstance = null;
         this.active3dShow = false;
+        this.facingYaw = undefined;
+
+        /** @type {{pose: string, yaw: number, height: number} | null} */
+        this.seatPose = null;
+        /** @type {any} mueble que está usando */
+        this.seatedOn = null;
     }
 
     /**
@@ -363,38 +368,6 @@ export class CharacterModel {
         this.isBasicRegistered = true;
     }
 
-
-    ChargeBattleSprites = async () => {
-        if (this.isBattleRegistered) {
-            return
-        }
-        this.Sprites.attack = {
-            left: this.isEnemy ? await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/al/`, this.SpritesFrames.attack
-            ) : [],
-            right: this.isEnemy == false ? await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/ar/`, this.SpritesFrames.attack
-            ) : [],
-        };
-        this.Sprites.battle = {
-            left: this.isEnemy ? await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/bl/`, this.SpritesFrames.battle
-            ) : [],
-            right: !this.isEnemy ? await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/br/`, this.SpritesFrames.battle
-            ) : [],
-        };
-        this.Sprites.death = {
-            left: this.isEnemy ? await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/dl/`, this.SpritesFrames.death
-            ) : [],
-            right: !this.isEnemy ? await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/dr/`, this.SpritesFrames.death
-            ) : [],
-        };
-        this.isBattleRegistered = true;
-    }
-
     isFemale = false
 
     //#region FLUJOS DE VNENGINE ----------------------------------
@@ -471,7 +444,7 @@ export class CharacterModel {
      * @param {string | number} name
      */
     GetVar(name) {
-        this.Stats[name] = vnEngine.variables[name];
+        //this.Stats[name] = vnEngine.variables[name];
         return this.Stats[name];
     }
     /**
@@ -487,7 +460,7 @@ export class CharacterModel {
      */
     SetLocation(name) {
         this.Stats[this.Name + "_In_Location"] = name
-        vnEngine.variables[this.Name + "_In_Location"] = name
+        //vnEngine.variables[this.Name + "_In_Location"] = name
         //return Flow.Set(this.Name + "_In_Location", name);
     }
     /**
@@ -545,6 +518,9 @@ export class CharacterModel {
      * @param {boolean} [isBattle]
      */
     updateAnimation(dt, moving, isBattle = false) {
+        // Registro de personajes en escena, para que los muebles encuentren al grupo
+        (globalThis.__liveCharacters ??= new Map()).set(this, performance.now());
+
         const nextState = this.getActiveAnimationName(moving, isBattle);
         const stateChanged = this.state !== nextState;
 
@@ -670,17 +646,18 @@ export class CharacterModel {
     occupies(tx, ty, mapData) {
         const r = this.getCollisionRect(mapData);
 
-        return (
-            tx + 1 > r.minX && tx < r.maxX &&
-            ty + 1 > r.minY && ty < r.maxY
-        );
-    }
+        // El tile bajo los pies siempre bloquea (evita fugas con rectángulos pequeños)
+        if (Math.floor(r.centerX) === tx && Math.floor(r.centerY) === ty) return true;
 
+        const cx = tx + 0.5, cy = ty + 0.5;
+        return cx >= r.minX && cx <= r.maxX && cy >= r.minY && cy <= r.maxY;
+    }
     isDeath = () => {
         return this.Stats.hp == 0;
     }
     /** @param {CharacterModel} character */
     follow = (character) => {
+        if (this.seatPose) return; // sentado: no sigue al líder hasta levantarse
         this.isFollower = true;
         this.direction = character.direction;
         switch (character.direction) {
@@ -931,6 +908,33 @@ export class CharacterModel {
         this.onAnimationEnd = null;
     }
 
+    /** ¿El personaje tiene implementado este estado (sitting, lieDown...)? */
+    canPose(/** @type {string} */ pose) {
+        if (this.Is3DModel()) return Boolean(this.getModel3DConfig()?.animations?.[pose]);
+        return Boolean(this.Sprites[pose]?.[this.direction]?.length);
+    }
+
+    /**
+     * Fija la pose sentado/acostado mirando hacia donde indica el mueble.
+     * @param {string} pose
+     * @param {{yaw: number, height: number}} spot
+     */
+    sitDown(pose, spot) {
+        this.seatPose = { pose, yaw: spot.yaw, height: spot.height };
+        this.facingYaw = spot.yaw;
+        const quadrant = ((Math.round(spot.yaw / (Math.PI / 2)) % 4) + 4) % 4;
+        this.direction = ["down", "right", "up", "left"][quadrant];
+        this.playAnimation(pose, true);
+    }
+
+    standUp() {
+        if (!this.seatPose) return;
+        this.seatPose = null;
+        this.facingYaw = undefined;
+        this.clearForcedAnimation();
+        if (!this.Is3DModel()) this.state = "idle";
+    }
+
     /**
      * Devuelve el nombre del clip/estado que debe reproducirse ahora mismo.
      * Prioriza animación forzada, luego BattleState, luego idle/walk.
@@ -1066,6 +1070,17 @@ export class CharacterModel {
         } else {
             this.HidePart(`^${this.escapeRegExp(partName)}(_\\d+)?$`);
         }
+    }
+
+    /**
+     * @param {number} x
+     * @param {number} y
+     */
+    IsNear(x, y, distance = 2) {
+        const dx = this.x - x;
+        const dy = this.y - y;
+
+        return (dx * dx + dy * dy) <= (distance * distance);
     }
 
 }

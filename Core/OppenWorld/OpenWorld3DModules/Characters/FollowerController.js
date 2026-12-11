@@ -13,6 +13,8 @@ export class FollowerController {
         this._lastLeaderPos = null;
         /** Estado interno por follower (histéresis). */
         this._states = new WeakMap();
+        /** Rumbo del líder en MUNDO (yaw = atan2(dx, dy)). No depende de la cámara. */
+        this._leaderHeading = null;
     }
 
     /**
@@ -21,7 +23,7 @@ export class FollowerController {
     _state(follower) {
         let st = this._states.get(follower);
         if (!st) {
-            st = { moving: false };
+            st = { moving: false, heading: NaN };
             this._states.set(follower, st);
         }
         return st;
@@ -45,6 +47,32 @@ export class FollowerController {
     /** Obligatorio al cambiar de mapa / teletransportar. */
     resetTracking() {
         this._lastLeaderPos = null;
+        this._leaderHeading = null;
+    }
+
+    /**
+     * Rumbo en MUNDO de un personaje. Usa `facingYaw`; si aún no existe,
+     * lo deriva UNA vez de su dirección actual (único uso de la cámara).
+     * @param {any} character
+     */
+    _headingOf(character) {
+        if (Number.isFinite(character?.facingYaw)) return character.facingYaw;
+        const engine = this.module.engine;
+        try {
+            const a = CameraDirectionUtil.getWorldAdvance(
+                engine.THREE, engine.renderer.camera, character?.direction ?? "down"
+            );
+            if (Math.abs(a.x) > 1e-6 || Math.abs(a.z) > 1e-6) return Math.atan2(a.x, a.z);
+        } catch { /* sin cámara válida */ }
+        return 0;
+    }
+
+    /** Interpola ángulos por el camino corto. */
+    _lerpAngle(a, b, t) {
+        let d = b - a;
+        while (d > Math.PI) d -= 2 * Math.PI;
+        while (d < -Math.PI) d += 2 * Math.PI;
+        return a + d * t;
     }
 
     /**
@@ -57,19 +85,20 @@ export class FollowerController {
 
         const spacing = this.module.options.followerSpacing ?? 1.2;
 
+        const heading = this._headingOf(leader);
+        this._leaderHeading = heading;
+        let prevX = leader.x, prevY = leader.y;
+
         for (const follower of this.getFollowers()) {
             if (typeof follower.follow === "function") {
                 follower.follow(leader);
             } else {
-                const pos = this._getPosition(
-                    leader.x,
-                    leader.y,
-                    leader.direction ?? "down",
-                    spacing
-                );
+                const pos = this._behind(prevX, prevY, heading, spacing);
                 follower.x = pos.x;
                 follower.y = pos.y;
             }
+            prevX = follower.x;
+            prevY = follower.y;
 
             follower.direction = leader.direction ?? "down";
 
@@ -84,7 +113,9 @@ export class FollowerController {
             follower.animTimer = 0;
 
             // 🔑 Sin histéresis residual tras el snap
-            this._state(follower).moving = false;
+            const st = this._state(follower);
+            st.moving = false;
+            st.heading = heading;
         }
     }
 
@@ -110,6 +141,8 @@ export class FollowerController {
         const STOP_SPEED = opts.followerStopSpeed ?? 0.12;
         const DIR_MIN = opts.followerDirMinSpeed ?? 0.50;
         const ARRIVE_EPS = opts.followerArriveEpsilon ?? 0.04;
+        // Zona muerta: si el líder está quieto y el follower ya está cerca, no corrige.
+        const DEAD_ZONE = opts.followerDeadZone ?? 0.3;
         const DIR_MARGIN = opts.followerDirMarginRad ?? 0.12;
 
         const leaderSpeed = leader.speed ?? opts.moveSpeed ?? 3;
@@ -123,10 +156,22 @@ export class FollowerController {
 
         const leaderSettled = Math.hypot(lvx, lvy) < STOP_SPEED;
 
+        // 🧭 Rumbo del líder en MUNDO: solo cambia si de verdad se desplazó.
+        // Girar la cámara no lo toca, así que nadie se reacomoda por eso.
+        if (this._leaderHeading == null) this._leaderHeading = this._headingOf(leader);
+        const leaderStep = Math.hypot(lvx, lvy) * dt;
+        if (!leaderSettled && leaderStep < 4) {          // <4: ignora teletransportes
+            this._leaderHeading = Number.isFinite(leader.facingYaw)
+                ? leader.facingYaw
+                : Math.atan2(lvx, lvy);
+        }
+
         // Cadena de seguimiento
         let prevX = leader.x;
         let prevY = leader.y;
         let prevDir = leader.direction ?? "down";
+        let prevYaw = this._leaderHeading;
+        let chainStill = leaderSettled;   // nadie delante se está moviendo
 
         for (const follower of this.getFollowers()) {
             // Aliado caído (hp <= 0): se queda tumbado donde está y no sigue al líder.
@@ -144,9 +189,28 @@ export class FollowerController {
                 continue;
             }
 
-            const st = this._state(follower);
+            // Sentado o acostado (o con el líder sentado): se queda donde está.
+            // La posición de los sentados la fija su mueble.
+            if (follower.seatPose || leader.seatPose) {
+                this._state(follower).moving = false;
+                try {
+                    follower.updateAnimation?.(dt, false);
+                } catch (error) {
+                    console.warn("Error animación follower sentado", follower?.Name, error);
+                }
+                this.module.visuals.update(follower, {
+                    visible: true,
+                    height: opts.playerHeight ?? 1.6
+                });
+                continue;
+            }
 
-            const target = this._getPosition(prevX, prevY, prevDir, spacing);
+            const st = this._state(follower);
+            if (!Number.isFinite(st.heading)) st.heading = prevYaw;
+
+            // Objetivo: detrás de la espalda del anterior, según su rumbo en mundo.
+            const target = this._behind(prevX, prevY, prevYaw, spacing);
+            const ox = follower.x, oy = follower.y;
 
             const dx = target.x - follower.x;
             const dy = target.y - follower.y;
@@ -163,6 +227,9 @@ export class FollowerController {
             if (dist <= ARRIVE_EPS && leaderSettled) {
                 follower.x = target.x;
                 follower.y = target.y;
+                speedNow = 0;
+            } else if (!st.moving && chainStill && dist < DEAD_ZONE) {
+                // Quieto y cerca: no se corrige hasta que el líder se mueva.
                 speedNow = 0;
             } else if (desired > 1e-6 && dist > 1e-6) {
                 const speed = Math.min(desired, maxSpeed);
@@ -181,7 +248,25 @@ export class FollowerController {
                 st.moving = false;
             }
 
-            // ── 3) ORIENTACIÓN ESTABLE (RELATIVA A CÁMARA) ──
+            // ── 2b) Rumbo en mundo del follower (para el siguiente de la cadena) ──
+            if (st.moving && speedNow > DIR_MIN) {
+                const mx = follower.x - ox, my = follower.y - oy;
+                if (Math.hypot(mx, my) > 1e-6) {
+                    st.heading = this._lerpAngle(
+                        st.heading, Math.atan2(mx, my), 1 - Math.exp(-10 * dt)
+                    );
+                }
+            } else if (!st.moving) {
+                // Quieto: se alinea con el rumbo del de adelante (gira en el sitio).
+                // El modelo 3D lee facingYaw; sin esto conserva el último vector
+                // de movimiento, que tras un frenazo puede apuntar a cualquier lado.
+                st.heading = this._lerpAngle(
+                    st.heading, prevYaw, 1 - Math.exp(-(opts.followerTurnSpeed ?? 8) * dt)
+                );
+                follower.facingYaw = st.heading;
+            }
+
+            // ── 3) DIRECCIÓN DEL SPRITE (relativa a cámara, solo visual) ──
             if (!st.moving) {
                 // ✅ Llegó: se alinea EN EL MISMO FRAME con el de delante.
                 follower.direction = prevDir;
@@ -213,6 +298,8 @@ export class FollowerController {
             prevX = follower.x;
             prevY = follower.y;
             prevDir = follower.direction;
+            prevYaw = st.heading;
+            chainStill = chainStill && !st.moving;
         }
     }
 
@@ -299,21 +386,14 @@ export class FollowerController {
     }
 
     /**
-     * Posición objetivo del follower DETRÁS del anterior en PANTALLA,
-     * expresada en coordenadas de mundo (map.x, map.y→z).
-     * @param {number} leaderX
-     * @param {number} leaderY
-     * @param {string} direction  - dirección RELATIVA A CÁMARA
-     * @param {number} offsetTiles
+     * Punto DETRÁS de un personaje según su rumbo en MUNDO.
+     * Forward = (sin yaw, cos yaw) en (map.x, map.y). No usa la cámara.
+     * @param {number} x
+     * @param {number} y
+     * @param {number} yaw
+     * @param {number} offset  tiles
      */
-    _getPosition(leaderX, leaderY, direction, offsetTiles) {
-        const engine = this.module.engine;
-        const off = CameraDirectionUtil.getWorldBehind(
-            engine.THREE,
-            engine.renderer.camera,
-            direction,
-            offsetTiles
-        );
-        return { x: leaderX + off.x, y: leaderY + off.z };
+    _behind(x, y, yaw, offset) {
+        return { x: x - Math.sin(yaw) * offset, y: y - Math.cos(yaw) * offset };
     }
-}
+}

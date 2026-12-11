@@ -1,19 +1,18 @@
 //@ts-check
 
 import { GameStartScreen } from "./GameStartScreen.js";
-import { saveSystem, vnEngine } from "../../VisualNovel/VisualNovelEngine.js";
 import { ComponentsManager, html } from "../../WDevCore/WModules/WComponentsTools.js";
 import { css } from "../../WDevCore/WModules/WStyledRender.js";
 import { CharacterManagerView } from "./CharacterManagerView.js";
 import { WAlertMessage } from "../../WDevCore/WComponents/WAlertMessage.js";
-import { GameEngine3D } from "../../OppenWorld/OpenWorld3DModules/GameEngine3D.js";
+import { OpenWorldEngineView } from "../../OppenWorld/OpenWorldEngineView.js";
 
 export class GameMenu extends HTMLElement {
 
     /**
-     * @param {GameStartScreen} [screenView]
-     * @param {CharacterManagerView} [characterView]
-     * @param {GameEngine3D} [gameEngine]
+     * @param {GameStartScreen} screenView
+     * @param {CharacterManagerView} characterView
+     * @param {OpenWorldEngineView} gameEngine
      */
     constructor(screenView, characterView, gameEngine) {
         super();
@@ -23,9 +22,10 @@ export class GameMenu extends HTMLElement {
 
         this.screenView = screenView;
         this.CharacterView = characterView;
+        this.OppenWorld = gameEngine;
 
-        this.gameEngine =
-            gameEngine ??
+        this.game3DEngine =
+            gameEngine?.World3DEngine ??
             null;
 
         this.Draw();
@@ -42,8 +42,8 @@ export class GameMenu extends HTMLElement {
                 <label>Cargar Partida</label>
             </button>
              <button 
-             class="choice-button menu-floating-item ${vnEngine ? "" : "hidden"}
-              ${vnEngine.autoPlay ? " autoplayActive" : ""}" 
+             class="choice-button menu-floating-item ${this.OppenWorld.vnEngine ? "" : "hidden"}
+              ${this.OppenWorld.vnEngine.autoPlay ? " autoplayActive" : ""}" 
                 onclick="${this.handlerAutoPlay}">
                 <img src="./Media/assets/icons/icon_mainmenu.png" class="menu-icon">
                 <label>Auto</label>
@@ -86,10 +86,10 @@ export class GameMenu extends HTMLElement {
     /**
      * @param {{ stopPropagation: () => void; target: { className: string; }; }} ev
      */
-    handlerAutoPlay(ev) {
+    handlerAutoPlay = (ev)=> {
         ev.stopPropagation();
-        vnEngine.autoPlay = vnEngine.autoPlay ? false : true;
-        ev.target.className = vnEngine.autoPlay
+        this.OppenWorld.vnEngine.autoPlay = this.OppenWorld.vnEngine.autoPlay ? false : true;
+        ev.target.className = this.OppenWorld.vnEngine.autoPlay
             ? `${ev.target.className} autoplayActive`
             : ev.target.className.replaceAll(" autoplayActive", "")
 
@@ -101,19 +101,19 @@ export class GameMenu extends HTMLElement {
         }, 500);
     }
     handlerSave = () => {
-        saveSystem.showSaveLoadScreen(false)
+        this.OppenWorld.saveSystem.showSaveLoadScreen(false)
     }
     handlerLoad = () => {
-        saveSystem.showSaveLoadScreen(true);
+        this.OppenWorld.saveSystem.showSaveLoadScreen(true);
         this.screenView?.hide();
     }
     handlerTimeSkipX2 = () => {
-        this.gameEngine?.advanceTime(2);
-        //vnEngine.TimeSystem.autoAdvanceTime(2)
+        //this.gameEngine?.advanceTime(2);
+        this.OppenWorld.vnEngine.TimeSystem.autoAdvanceTime(2)
     }
     handlerTimeSkipX4 = () => {
-        this.gameEngine?.advanceTime(4);
-        //vnEngine.TimeSystem.autoAdvanceTime(4)
+        //this.gameEngine?.advanceTime(4);
+        this.OppenWorld.vnEngine.TimeSystem.autoAdvanceTime(4)
     }
     handlerCharacters = () => {
         if (this.CharacterView) {

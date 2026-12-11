@@ -31,6 +31,17 @@ export class GameEngine3D {
      *   cameraRollSpeed?: number,
      * collisionPadding?: number,
      * battleOptions?: import("./Modules/BattleSystem3D.js").BattleSystemOptions,
+     * interactionHint?: Object.<string, any>,
+     * mouseRotateSpeed?: number,
+    * mousePitchEnabled?: number,
+    * invertMouseX?: number,
+    * npcHeight? : number,
+    * followerSpacing? : number,
+    * npcInteractionRadius? : number,
+    * CharactersUtil? : number,
+    * interactionKey? : string,
+    * onInteractionHint?: any
+    * maxFps? : number,
      * }} [options]
      */
     constructor(view, options = {}) {
@@ -117,6 +128,7 @@ export class GameEngine3D {
         this.canvas.addEventListener("mousedown", this._onMouseDown);
         window.addEventListener("mousemove", this._onMouseMove);
         window.addEventListener("mouseup", this._onMouseUp);
+        // @ts-ignore
         window.addEventListener("blur", this._onMouseUp);
 
         this.THREE = THREE
@@ -124,7 +136,7 @@ export class GameEngine3D {
         this.characters = new CharacterWorldModule(this, {
             playerHeight: options.playerHeight ?? 1.8,
             npcHeight: options.npcHeight ?? 1.8,
-            followerSpacing: options.followerSpacing ?? 2,
+            followerSpacing: options.followerSpacing ?? 1,
             npcInteractionRadius: options.npcInteractionRadius ?? 1,
             manageLeaderAnimation: false,
             managePlayerVisual: false,
@@ -142,6 +154,7 @@ export class GameEngine3D {
         this._interactPressed = false;
         this._interactionLock = null;
         this.interactKey = (options.interactionKey ?? "e").toLowerCase();
+        /**@type {Object.<string, any>?} */
         this.interactionHint = null; // { object, label, key } | null
         //TODDO
         this.onInteractionHint = (/** @type {{ textContent: string; key: any; label: any; }} */ hint) => {
@@ -301,8 +314,10 @@ export class GameEngine3D {
     _onKeyDown(event) {
         const key = event.key.toLowerCase();
 
-        if (key === this.interactKey) {
+        if (key === this.interactKey || key === "q") {
+            // @ts-ignore
             const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName ?? "");
+            // @ts-ignore
             if (!typing && !event.repeat) this._interactPressed = true;
             return;
         }
@@ -310,11 +325,14 @@ export class GameEngine3D {
         // En combate el teclado controla la cámara: 1/2/3 = presets; flechas, Z/C, R/F = rotar/inclinar;
         // +/- = zoom. (El movimiento del mundo está bloqueado, así que no hay conflicto.)
         if (this.battleSystem?.isActive) {
+            // @ts-ignore
             const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName ?? "");
             if (!typing) {
+                /**@type {Object.<string, any>} */
                 const presetByKey = { "1": "third", "2": "isometric", "3": "topdown" };
                 if (presetByKey[key]) {
                     event.preventDefault();
+                    // @ts-ignore
                     if (!event.repeat) this.battleSystem.setCameraPreset(presetByKey[key]);
                     return;
                 }
@@ -417,7 +435,7 @@ export class GameEngine3D {
     _update(dt) {
         const player = this.SelectedCharacter;
         this.renderer.sunRays.visible = false;
-     
+
         // Si hay una acción en ejecución o batalla activa,
         // bloqueamos movimiento del mundo.
         const blocked =
@@ -551,13 +569,12 @@ export class GameEngine3D {
      */
     _canOccupy(x, y) {
         const map = this.currentMap;
-
-        const radius = this.options.collisionRadius ?? 0.12;
-        const padding = this.options.collisionPadding ?? 0.10;
-
         if (!map) return false;
 
-        // Radio efectivo: colisión física + margen de seguridad.
+        //distancia de seguridad
+
+        const radius = this.options.collisionRadius ?? 0.0;
+        const padding = this.options.collisionPadding ?? 0.0;
         const effectiveRadius = radius + padding;
 
         if (
@@ -569,8 +586,14 @@ export class GameEngine3D {
             return false;
         }
 
-        if (typeof map.isBlocked === "function") {
-            try {
+        try {
+            // Paredes y puertas: geometría exacta.
+            // Con radio 0 collidesCircle nunca detecta nada, por eso hay un mínimo.
+            const bodyRadius = Math.max(effectiveRadius, 0.25);
+            if (map.collidesPrecise?.(x, y, bodyRadius)) return false;
+
+            // Resto de objetos y NPCs: rejilla, como antes.
+            if (typeof map.isBlocked === "function") {
                 const minX = Math.floor(x - effectiveRadius);
                 const maxX = Math.floor(x + effectiveRadius);
                 const minY = Math.floor(y - effectiveRadius);
@@ -578,17 +601,12 @@ export class GameEngine3D {
 
                 for (let tx = minX; tx <= maxX; tx++) {
                     for (let ty = minY; ty <= maxY; ty++) {
-                        if (map.isBlocked(tx, ty, 1)) {
-                            return false;
-                        }
+                        if (map.isBlocked(tx, ty, 1, { skipPrecise: true })) return false;
                     }
                 }
-            } catch (error) {
-                console.warn(
-                    "GameMap.isBlocked falló; se aplica solo el límite del mapa.",
-                    error
-                );
             }
+        } catch (error) {
+            console.warn("Fallo en la colisión; se aplica solo el límite del mapa.", error);
         }
 
         return true;
@@ -617,7 +635,9 @@ export class GameEngine3D {
             if (this.renderer.playerModel) return;
         } else if (this._playerModelKey || this.renderer.playerModel) {
             // Sin modelo 3D: liberar cualquier modelo previo y volver a sprites.
+            // @ts-ignore
             this._playerModelKey = null;
+            // @ts-ignore
             this._playerModelFailedKey = null;
             this.renderer.clearPlayerModel();
         }
@@ -767,6 +787,7 @@ export class GameEngine3D {
         this.canvas.removeEventListener("mousedown", this._onMouseDown);
         window.removeEventListener("mousemove", this._onMouseMove);
         window.removeEventListener("mouseup", this._onMouseUp);
+        // @ts-ignore
         window.removeEventListener("blur", this._onMouseUp);
     }
     /**

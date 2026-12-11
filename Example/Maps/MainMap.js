@@ -5,9 +5,8 @@ import { CharacterRegistry } from "../../Core/Common/CharacterRegistry.js";
 import { SkillModel, SkillsType } from "../../Core/Common/SkillModel.js";
 import { GameMenu } from "../../Core/Common/UIComponents/GameMenu.js";
 import { GameStartScreen } from "../../Core/Common/UIComponents/GameStartScreen.js";
-import { BlockObject, GameMap } from "../../Core/OppenWorld/OpenWordModules/Models.js";
+import {  GameMap } from "../../Core/OppenWorld/OpenWordModules/Models.js";
 import { OpenWorldEngineView } from "../../Core/OppenWorld/OpenWorldEngineView.js";
-import { saveSystem, vnEngine } from "../../Core/VisualNovel/VisualNovelEngine.js";
 import { Dialogue, Flow, Scene } from "../../Core/VisualNovel/VisualNovelModules.js";
 import { DanaCharacter } from "../Characters/DanaCharacter.js";
 
@@ -17,6 +16,7 @@ const getAsset = (/** @type {string} */ asset) => "./Media/assets/" + asset;
 
 // Dana ya existen en memoria, se hidratarán en lugar de recrearse
 CharacterRegistry.registerSingleton(DanaCharacter);
+
 
 class WarriorModel extends CharacterModel {
     /**
@@ -39,6 +39,11 @@ class WarriorModel extends CharacterModel {
 
 export const Warrior = new WarriorModel({});
 
+const oppenWorldEngine = new OpenWorldEngineView({
+    character: Warrior
+});
+
+
 //en este caso solo debera haber una instancia de warrior al momento de restaurar la memoria
 CharacterRegistry.registerSingleton(Warrior);
 
@@ -55,7 +60,7 @@ const npc1 = new CharacterModel({
     MapData: [
         {
             name: "Ciudad1", posX: 24, posY: 14, action: () => {
-                vnEngine.startScene("npc1Chat");
+                oppenWorldEngine.vnEngine.startScene("npc1Chat");
             }
         }
     ]
@@ -63,13 +68,13 @@ const npc1 = new CharacterModel({
 
 DanaCharacter.MapData.push({
     name: "Ciudad1", posX: 27, posY: 14, action: () => {
-        vnEngine.startScene("danaJoinHistory");
+        oppenWorldEngine.vnEngine.startScene("danaJoinHistory");
     }
 })
 
 //#region SCENEAS DE HISTORIA EN MODO NOVELA VISUAL
 
-vnEngine.defineScene("danaJoinHistory", [
+oppenWorldEngine.vnEngine.defineScene("danaJoinHistory", [
     Scene.Show("assets/Maps/City1/scene1.png"),
     DanaCharacter.Show(),
     Flow.Choice([
@@ -103,7 +108,7 @@ vnEngine.defineScene("danaJoinHistory", [
     ])
 ]);
 
-vnEngine.defineScene("npc1Chat", [
+oppenWorldEngine.vnEngine.defineScene("npc1Chat", [
     Scene.Show("assets/Maps/City1/scene1.png"),
     Warrior.Say("..."),
     npc1.Show(),
@@ -127,7 +132,7 @@ vnEngine.defineScene("npc1Chat", [
     ])
 ]);
 
-vnEngine.defineScene("start_game", [
+oppenWorldEngine.vnEngine.defineScene("start_game", [
     Scene.Show("assets/Maps/City1/scene1.png"),
     DanaCharacter.Say("..."),
     npc1.ShowR(),
@@ -141,10 +146,6 @@ vnEngine.defineScene("start_game", [
     }
 ]);
 //#endregion
-
-const oppenWorldEngine = new OpenWorldEngineView({
-    character: Warrior
-});
 
 // --- Crear el mapa Ciudad1 ---
 const ciudad1 = new GameMap('Ciudad1', 64, 36, {

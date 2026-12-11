@@ -313,13 +313,16 @@ export class PavedStreet extends WorldObject {
        - windStrength       : intensidad del viento
    ===================================================================== */
 export class GrassPatch extends WorldObject {
-    constructor(x, y, options = {}) {
-        const width = options.width ?? 10;
-        const depth = options.depth ?? 10;
-        super(x, y, width, depth, { blocks: false, ...options });
+    static config = {
+        width: 10, depth: 10, density: 300, maxHeight: 0.6, minHeight: 0.2,
+        walkableGround: true, windStrength: 0.15, swaySpeed: 1.5
+    };
 
-        this.width = width;
-        this.depth = depth;
+    constructor(x, y, options = {}) {
+        const cfg = mergeConfig(GrassPatch.config, options);
+        super(x, y, cfg.width, cfg.depth, { blocks: false, ...options });
+        Object.assign(this, cfg);
+        this.width = cfg.width; this.depth = cfg.depth;
 
         // Configuración HD
         this.density = options.density ?? 300; // Hojas por unidad cuadrada
@@ -435,6 +438,8 @@ export class GrassPatch extends WorldObject {
         groundMesh.receiveShadow = true;
         group.add(groundMesh);
 
+        WorldObject.markWalkable(groundMesh, this.walkableGround);
+
         // --- 2. HOJAS DE HIERBA (InstancedMesh) ---
         const bladeGeo = this._createBladeGeometry(THREE);
         const bladeMat = new THREE.MeshStandardMaterial({
@@ -483,6 +488,8 @@ export class GrassPatch extends WorldObject {
         const instancedMesh = new THREE.InstancedMesh(bladeGeo, bladeMat, totalBlades);
         instancedMesh.castShadow = true;
         instancedMesh.receiveShadow = true;
+        WorldObject.markWalkable(instancedMesh, false);
+        instancedMesh.raycast = () => {};
 
         const dummy = new THREE.Object3D();
         for (let i = 0; i < totalBlades; i++) {
@@ -502,34 +509,7 @@ export class GrassPatch extends WorldObject {
         }
         instancedMesh.instanceMatrix.needsUpdate = true;
         group.add(instancedMesh);
-
-        // --- 3. FLORES Y TRÉBOLES (Detalles HD) ---
-        // const flowerCount = Math.floor(totalBlades * 0.015); // 1.5% de flores
-        // if (flowerCount > 0) {
-        //     const flowerGeo = new THREE.SphereGeometry(0.04, 6, 4);
-        //     const flowerMat = new THREE.MeshStandardMaterial({ roughness: 0.6 });
-        //     const flowerMesh = new THREE.InstancedMesh(flowerGeo, flowerMat, flowerCount);
-
-        //     const color = new THREE.Color();
-        //     const flowerColors = [0xffffff, 0xffe600, 0xd94060, 0xe6a840, 0xc060d0];
-
-        //     for (let i = 0; i < flowerCount; i++) {
-        //         dummy.position.x = (Math.random() - 0.5) * this.width;
-        //         dummy.position.z = (Math.random() - 0.5) * this.depth;
-        //         dummy.position.y = this.minHeight + Math.random() * (this.maxHeight - this.minHeight) * 0.8;
-        //         dummy.scale.setScalar(0.5 + Math.random() * 1.2);
-        //         dummy.rotation.set(0, 0, 0);
-        //         dummy.updateMatrix();
-        //         flowerMesh.setMatrixAt(i, dummy.matrix);
-
-        //         color.setHex(flowerColors[Math.floor(Math.random() * flowerColors.length)]);
-        //         flowerMesh.setColorAt(i, color);
-        //     }
-        //     flowerMesh.instanceMatrix.needsUpdate = true;
-        //     if (flowerMesh.instanceColor) flowerMesh.instanceColor.needsUpdate = true;
-        //     flowerMesh.castShadow = true;
-        //     group.add(flowerMesh);
-        // }
+        
 
         // --- POSICIÓN FINAL ---
         group.position.set(this.x + this.width / 2, 0, this.y + this.depth / 2);

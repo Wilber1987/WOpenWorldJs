@@ -22,7 +22,7 @@ import { Awning, buildMarketScene, HangingSign, MarketStall, StoneWell, WoodenBa
 import { Bush } from "../Core/OppenWorld/OpenWorld3DModules/Objects/Vegetation/Bush.js";
 import { Tree } from "../Core/OppenWorld/OpenWorld3DModules/Objects/Vegetation/Tree.js";
 import { ACUnit, BBQGrill, Bicycle, EVCharger, FenceModernPanel, FirePitModern, HouseNumberSign, MailboxModern, ModernCar, ParasolModern, PathBollard, PergolaModern, PlanterModern, PoolModern, SecurityCamera, SolarPanel, StreetLampModern, SunLounger, TrashBinSet } from "../Core/OppenWorld/OpenWorld3DModules/Objects/Miscellaneous/ModernExteriors.js";
-import { ApartmentShell, BedModern, BookshelfModern, ChairModern, DeskComputer, DiningTableModern, FloorLampModern, FridgeModern, HousePlantIndoor, KitchenCounter, PendantLamp, RugModern, ShowerCabin, SofaModern, ToiletModern, TVModern, WardrobeModern, WashingMachine } from "../Core/OppenWorld/OpenWorld3DModules/Objects/Miscellaneous/ModernInteriors.js";
+import { BedModern, BookshelfModern, ChairModern, DeskComputer, DiningTableModern, FloorLampModern, FridgeModern, HousePlantIndoor, KitchenCounter, PendantLamp, RugModern, ShowerCabin, SofaModern, ToiletModern, TVModern, WardrobeModern, WashingMachine } from "../Core/OppenWorld/OpenWorld3DModules/Objects/Miscellaneous/ModernInteriors.js";
 import { Crosswalk, DirtPath, GrassPatch, PavedStreet } from "../Core/OppenWorld/OpenWorld3DModules/Objects/Structures/Streets.js";
 import { Manhole, StreetSign, TrafficLight } from "../Core/OppenWorld/OpenWorld3DModules/Objects/Miscellaneous/StreetObjects.js";
 import {
@@ -34,6 +34,7 @@ import { Alisa } from "../../App/Characters/AlisaCharacter.js";
 import { vnEngine } from "../Core/VisualNovel/VisualNovelEngine.js";
 import { CharacterModel } from "../Core/Common/CharacterModel.js";
 import { Lila } from "../../App/Characters/LilaCharacter.js";
+import { ApartmentShell } from "../Core/OppenWorld/OpenWorld3DModules/Objects/Structures/ApartmentShell.js";
 const SIZE = 70;
 
 /** true = el portal se activa solo al acercarse; false = hay que pulsar la tecla de interacción. */

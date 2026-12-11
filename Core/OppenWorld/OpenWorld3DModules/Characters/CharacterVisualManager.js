@@ -395,7 +395,9 @@ export class CharacterVisualManager {
 
                     this._syncIndicator(entry);
 
-                    instance.setPosition(character.x ?? 0, character.y ?? 0);
+                    //instance.setPosition(character.x ?? 0, character.y ?? 0);
+                    instance.setPosition(character.x ?? 0, character.y ?? 0, this._groundY(entry, character));
+
                     instance.setYaw(this._resolveModelYaw(character, options));
                     instance.setState(character.state ?? "idle");
                     instance.setVisible(options.visible !== false);
@@ -421,7 +423,8 @@ export class CharacterVisualManager {
 
         entry.height = model.height;
 
-        model.setPosition(character.x ?? 0, character.y ?? 0);
+        model.setPosition(character.x ?? 0, character.y ?? 0, this._groundY(entry, character));
+
         model.setYaw(this._resolveModelYaw(character, options), dt);
         model.setState(character.state ?? "idle");
         model.update(dt);
@@ -526,7 +529,8 @@ export class CharacterVisualManager {
         const dt = this._autoDt(entry);
 
         entry.height = model.height;
-        model.setPosition(character.x ?? 0, character.y ?? 0);
+        //model.setPosition(character.x ?? 0, character.y ?? 0);
+        model.setPosition(character.x ?? 0, character.y ?? 0, this._groundY(entry, character));
         model.setYaw(this._resolveModelYaw(character, options), dt);
         model.setState(character.state ?? "idle");
         model.update(dt);
@@ -572,13 +576,51 @@ export class CharacterVisualManager {
         }
 
         // Actualizar posición y rotación del sprite
-        entry.mesh.position.set(character.x ?? 0, 0, character.y ?? 0);
+        entry.mesh.position.set(character.x ?? 0, this._groundY(entry, character), character.y ?? 0);
 
         const camera = this.engine.renderer.camera;
         const dx = camera.position.x - entry.mesh.position.x;
         const dz = camera.position.z - entry.mesh.position.z;
 
         entry.mesh.rotation.set(0, Math.atan2(dx, dz), 0);
+    }
+
+    _groundY(entry, character) {
+        const r = this.engine.renderer;
+        if (!r?.getGroundHeight) return 0;
+
+        const x = character.x ?? 0, z = character.y ?? 0;
+        const now = performance.now();
+        const count = r._walkables?.length ?? 0;
+
+        // Primera vez: sin suavizado, sin límite de escalón
+        if (entry.groundY === undefined) {
+            entry.groundY = entry.gTarget = r.getGroundHeight(x, z, 50);
+            entry.gx = x; entry.gz = z; entry.gT = now; entry.gCount = count;
+            return entry.groundY;
+        }
+
+        const dt = Math.min((now - entry.gT) / 1000, 0.1);
+        entry.gT = now;
+
+        // Re-muestrea solo si se movió o si cambió el conjunto de superficies
+        // (p. ej. el apartamento se registró después de aparecer el personaje)
+        if (Math.abs(x - entry.gx) > 0.02 || Math.abs(z - entry.gz) > 0.02 ||
+            count !== entry.gCount) {
+            entry.gx = x; entry.gz = z; entry.gCount = count;
+            entry.gTarget = r.getGroundHeight(x, z, entry.groundY + (r.maxStepUp ?? 1));
+        }
+
+        const k = 1 - Math.exp(-(r.groundFollowSpeed ?? 12) * dt);
+        entry.groundY += (entry.gTarget - entry.groundY) * k;
+        if (Math.abs(entry.gTarget - entry.groundY) < 0.0005) entry.groundY = entry.gTarget;
+        return entry.groundY;
+    }
+
+    /** Llamar al teletransportar o cambiar de mapa. */
+    resetGround(character) {
+        const e = this.visuals.get(character);
+        if (e) e.groundY = undefined;
     }
 
     /**

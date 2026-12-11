@@ -199,7 +199,7 @@ export class VisualNovelEngine {
 
     Disconnect() {
         this.active = false;
-        this.clearMenus();
+        this.clearMenus();        
         this.UI.Disconnect();
     }
 
@@ -463,12 +463,6 @@ export class VisualNovelEngine {
     }
 }
 
-// ==================== EXPORTACIÓN COMPATIBLE ====================
-const vnEngine = new VisualNovelEngine();
-// @ts-ignore
-const saveSystem = vnEngine.saveSystem;
-
-export { vnEngine, saveSystem };
 
 
 

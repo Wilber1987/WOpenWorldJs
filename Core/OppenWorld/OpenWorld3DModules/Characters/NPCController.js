@@ -36,6 +36,7 @@ export class NPCController {
 
             // Rumbo 3D limpio al entrar al mapa (vuelve a la orientación original).
             this.module.engine.renderer?.model3d?.resetFacing?.(npc);
+            this.module.visuals.resetGround?.(npc);
 
             npc.state = npc.state ?? "idle";
             npc.direction =
@@ -59,6 +60,7 @@ export class NPCController {
                 );
             }
         }
+        this._syncFollowerAdapters();
     }
 
     /**
@@ -129,10 +131,13 @@ export class NPCController {
      * @param {number} dt
      */
     update(dt) {
+        this._syncFollowerAdapters();
         const npcs = this.map?.NPCs ?? [];
 
         for (const npc of npcs) {
-            if (npc.isFollower) continue;
+            if (npc.isFollower) {
+                continue
+            };
 
             const visible = this.isVisible(npc);
             const mapData = this._getMapData(npc);
@@ -172,25 +177,65 @@ export class NPCController {
         }
 
         // 4. 🖐️ ACTUALIZAR INTERACCIÓN (Proximidad)
+
         for (const adapter of this.adapters.values()) {
-            adapter.update(this.module.engine, dt);
-            // 👈 NUEVO: Mostrar indicador si está cerca y tiene una acción definida
-            const showHint = adapter.isNear && adapter.hasAction();
-            this.module.visuals.setIndicator(
-                adapter.npc,
-                showHint,
-                adapter.interactionKey // Ej: "E"
-            );
+            const ok = this.isInteractable(adapter.npc);
+            if (ok) adapter.update(this.module.engine, dt);
+            else { adapter.isNear = false; adapter.interactionDistance = Infinity; }
+
+            const showHint = ok && adapter.isNear && adapter.hasAction();
+            this.module.visuals.setIndicator(adapter.npc, showHint, adapter.interactionKey);
         }
     }
 
     getInteractionCandidates() {
         return [...this.adapters.values()]
-            .filter(adapter => this.isVisible(adapter.npc));
+            .filter(adapter => this.isInteractable(adapter.npc));
     }
 
     clear() {
         this.adapters.clear();
         this.map = null;
     }
-}
+
+    _followers() {
+        const set = new Set();
+        for (const c of this.module.engine.Characters ?? []) if (c.isFollower) set.add(c);
+        for (const n of this.map?.NPCs ?? []) if (n.isFollower) set.add(n);
+        return [...set];
+    }
+
+    _hasInteraction(npc, mapData) {
+        return Boolean(
+            mapData?.action || mapData?.Action || mapData?.ActionQuestion ||
+            npc.Action || npc.ActionQuestion
+        );
+    }
+
+    /** Crea/elimina adapters de followers según el grupo actual. */
+    _syncFollowerAdapters() {
+        const followers = this._followers();
+        const present = new Set(followers);
+
+        for (const npc of [...this.adapters.keys()]) {
+            if (npc.isFollower && !present.has(npc)) {
+                this.module.visuals.setIndicator(npc, false);
+                this.adapters.delete(npc);
+            }
+        }
+        for (const f of followers) {
+            if (this.adapters.has(f)) continue;
+            const mapData = this._getMapData(f);
+            if (this._hasInteraction(f, mapData)) {
+                this.adapters.set(f, new NPCInteractionAdapter(f, mapData ?? {}, this.module));
+            }
+        }
+    }
+
+    /** Visible para el mundo (NPCs) o en pie (followers, que dibuja FollowerController). */
+    isInteractable(npc) {
+        if (!npc) return false;
+        if (npc.isFollower) return (npc.Stats?.hp ?? 1) > 0;
+        return this.isVisible(npc);
+    }
+}

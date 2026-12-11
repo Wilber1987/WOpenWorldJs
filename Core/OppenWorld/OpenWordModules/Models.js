@@ -178,7 +178,7 @@ export class GameMap {
     /**
      * @param {WorldObject} mapObject
      */
-    addObject(mapObject) {        
+    addObject(mapObject) {
         this.objects.push(mapObject);
     }
     /**
@@ -191,11 +191,12 @@ export class GameMap {
      * @param {number} ty
      * @param {number} scale
      */
-    isBlocked(tx, ty, scale = 1) {
+    isBlocked(tx, ty, scale = 1, { skipPrecise = false } = {}) {
         if (tx < 0 || ty < 0 || tx >= this.w || ty >= this.h) return true;
 
         // 1. Objetos bloqueantes.
         for (const o of this.objects) {
+            if (skipPrecise && o.usesPreciseCollision) continue;
             if (o.occupies(tx, ty)) return true;
         }
 
@@ -237,6 +238,14 @@ export class GameMap {
 
         return false;
     }
+
+    collidesPrecise(x, y, radius) {
+        return this.objects.some(
+            o => o.usesPreciseCollision && o.collidesCircle(x, y, radius)
+        );
+    }
+
+
     /**
     * @param {CharacterModel} npc
     */

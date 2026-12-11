@@ -64,7 +64,7 @@ export class ThreeWorldRenderer {
         });
         const pmrem = new THREE.PMREMGenerator(this.renderer);
         this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-        this.scene.environmentIntensity = 0.35;
+
 
 
         this.renderer.autoClear = true;
@@ -78,9 +78,31 @@ export class ThreeWorldRenderer {
         //this.renderer.shadowMap.type = THREE.PCFShadowMap;
         //this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMapping = THREE.NeutralToneMapping;
-        this.renderer.toneMappingExposure = 1.1;
-        //this.renderer.toneMapping = THREE.NoToneMapping;
-        //this.renderer.toneMappingExposure = 1.0;
+        this.scene.environmentIntensity = 0.4;
+        this.renderer.toneMappingExposure = 0.9;
+
+        // Luces con un poco más de separación entre sombra y luz directa
+        this.ambientLight = new THREE.HemisphereLight(
+            0xfff6ea,
+            0x4a5540,
+            1.15
+        );
+        this.sunLight = new THREE.DirectionalLight(
+            0xfff1d6,
+            2.6
+        );
+
+        //  this.ambientLight = new THREE.HemisphereLight(
+        //     0xffffff,
+        //     0x59634b,
+        //     1.8
+        // );
+
+        // this.sunLight = new THREE.DirectionalLight(
+        //     0xffffff,
+        //     2.2
+        // );
+
         // Rotación orbital completa.
         this.cameraYaw = Math.PI / 4;
 
@@ -153,16 +175,7 @@ export class ThreeWorldRenderer {
 
         this.camera.updateProjectionMatrix();
         // Iluminación principal del mundo.
-        this.ambientLight = new THREE.HemisphereLight(
-            0xffffff,
-            0x59634b,
-            1.8
-        );
 
-        this.sunLight = new THREE.DirectionalLight(
-            0xffffff,
-            2.2
-        );
 
         this._sunDir = new THREE.Vector3(0, 1, 0);
         this._setupSunShadows();
@@ -277,13 +290,19 @@ export class ThreeWorldRenderer {
         this.composer.setSize(window.innerWidth, window.innerHeight);
 
         // 2. Configurar el Bloom
-        const bloomPass = new UnrealBloomPass(
+        const bloomPassOld = new UnrealBloomPass(
             new THREE.Vector2(window.innerWidth, window.innerHeight),
             0.8,  // strength (intensidad del halo)
             0.4,  // radius (qué tanto se expande el brillo)
             1.0   // threshold (umbral: 1.0 = solo brilla lo que tenga emisión > 1)
         );
-        this.composer.addPass(bloomPass);
+        this.bloomPass = new UnrealBloomPass(
+            new THREE.Vector2(window.innerWidth, window.innerHeight),
+            0.3,  // strength: más contenido para no lavar ni inflar brillos
+            0.35, // radius
+            1.05  // threshold
+        );
+        this.composer.addPass(this.bloomPass);
 
         // 3. OutputPass (mantiene los colores y el tone mapping correctos)
         const outputPass = new OutputPass();
@@ -301,6 +320,18 @@ export class ThreeWorldRenderer {
         const height = Math.max(1, Math.floor(rect.height));
 
         this.renderer.setSize(width, height, false);
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        this.renderer.setPixelRatio(dpr);
+        this.renderer.setSize(width, height, false);
+
+        if (this.composer) {
+            this.composer.setPixelRatio(dpr);
+            this.composer.setSize(width, height);
+        }
+        if (this.bloomPass) {
+            this.bloomPass.resolution.set(width, height);
+        }
+        this.composer.setSize(width, height);
 
         this.camera.aspect = width / height;
         this.camera.updateProjectionMatrix();
@@ -1079,7 +1110,7 @@ export class ThreeWorldRenderer {
         this.camera.updateProjectionMatrix();
     }
 
-    /** Reconstruye la posición de la cámara a partir de yaw, pitch y distancia. */
+    /** Reconstruye la posición de la cámara a partir de yaw, pitch y . */
     updateCameraPose() {
         this._focusHeight = THREE.MathUtils.lerp(
             this._focusHeight,

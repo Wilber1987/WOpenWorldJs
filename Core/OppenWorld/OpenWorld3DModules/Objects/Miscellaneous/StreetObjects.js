@@ -200,7 +200,7 @@ export class StreetSign extends WorldObject {
             alphaTest: 0.1,
             side: THREE.DoubleSide,
             roughness: 0.4,
-            metalness: 0.2,  defines: { USE_UV: '' } 
+            metalness: 0.2, defines: { USE_UV: '' }
         });
 
         const panel = new THREE.Mesh(
@@ -214,7 +214,7 @@ export class StreetSign extends WorldObject {
 
         // Refuerzo trasero (para que no se vea hueco desde atrás)
         const backMat = new THREE.MeshStandardMaterial({
-            color: 0x606060, roughness: 0.8, metalness: 0.5,  defines: { USE_UV: '' } 
+            color: 0x606060, roughness: 0.8, metalness: 0.5, defines: { USE_UV: '' }
         });
         const backPanel = new THREE.Mesh(
             new THREE.PlaneGeometry(this.signSize * 0.9, this.signSize * 0.9),
@@ -227,7 +227,7 @@ export class StreetSign extends WorldObject {
 
         // --- POSICIÓN FINAL ---
         group.position.y = 0;
-this._applyTransform(group);
+        this._applyTransform(group);
 
         engine.renderer.scene.add(group);
         this.AsingProps(group, engine, true);
@@ -276,10 +276,10 @@ export class TrafficLight extends WorldObject {
         group.userData.worldObject = this;
 
         const poleMat = new THREE.MeshStandardMaterial({
-            color: 0x3a3a3a, roughness: 0.6, metalness: 0.6,  defines: { USE_UV: '' } 
+            color: 0x3a3a3a, roughness: 0.6, metalness: 0.6, defines: { USE_UV: '' }
         });
         const boxMat = new THREE.MeshStandardMaterial({
-            color: 0x2a2a2a, roughness: 0.7, metalness: 0.4,  defines: { USE_UV: '' } 
+            color: 0x2a2a2a, roughness: 0.7, metalness: 0.4, defines: { USE_UV: '' }
         });
 
         // --- POSTE ---
@@ -311,9 +311,9 @@ export class TrafficLight extends WorldObject {
 
         // --- LAS TRES LUCES ---
         const lightDefs = [
-            { key: "red",    color: 0xff2020, y: headY + 0.38 },
+            { key: "red", color: 0xff2020, y: headY + 0.38 },
             { key: "yellow", color: 0xffb020, y: headY },
-            { key: "green",  color: 0x20c040, y: headY - 0.38 }
+            { key: "green", color: 0x20c040, y: headY - 0.38 }
         ];
 
         for (const def of lightDefs) {
@@ -322,7 +322,7 @@ export class TrafficLight extends WorldObject {
                 color: def.color,
                 emissive: def.color,
                 emissiveIntensity: 0, // se anima
-                roughness: 0.3,  defines: { USE_UV: '' } 
+                roughness: 0.3, defines: { USE_UV: '' }
             });
             const lamp = new THREE.Mesh(
                 new THREE.SphereGeometry(0.13, 16, 16),
@@ -363,14 +363,14 @@ export class TrafficLight extends WorldObject {
 
             const pedRed = new THREE.Mesh(
                 new THREE.SphereGeometry(0.08, 12, 12),
-                new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0xff2020, emissiveIntensity: 0,  defines: { USE_UV: '' }  })
+                new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0xff2020, emissiveIntensity: 0, defines: { USE_UV: '' } })
             );
             pedRed.position.set(0.15, pedY + 0.15, 0.24);
             group.add(pedRed);
 
             const pedGreen = new THREE.Mesh(
                 new THREE.SphereGeometry(0.08, 12, 12),
-                new THREE.MeshStandardMaterial({ color: 0x20c040, emissive: 0x20c040, emissiveIntensity: 0,  defines: { USE_UV: '' } })
+                new THREE.MeshStandardMaterial({ color: 0x20c040, emissive: 0x20c040, emissiveIntensity: 0, defines: { USE_UV: '' } })
             );
             pedGreen.position.set(0.15, pedY - 0.15, 0.24);
             group.add(pedGreen);
@@ -381,7 +381,7 @@ export class TrafficLight extends WorldObject {
 
         // --- POSICIÓN FINAL ---
         group.position.y = 0;
-this._applyTransform(group);
+        this._applyTransform(group);
 
         engine.renderer.scene.add(group);
         this.AsingProps(group, engine, true);
@@ -400,7 +400,7 @@ this._applyTransform(group);
             // Determinar fase activa
             const active =
                 t < this.greenTime ? "green" :
-                t < this.greenTime + this.yellowTime ? "yellow" : "red";
+                    t < this.greenTime + this.yellowTime ? "yellow" : "red";
 
             // Actualizar intensidades
             for (const key of ["red", "yellow", "green"]) {
@@ -416,7 +416,7 @@ this._applyTransform(group);
             // Semáforo peatonal: invertido al vehicular
             if (this.hasPedestrian) {
                 const pedGo = active === "red"; // peatón cruza cuando los coches están en rojo
-                if (this._lights.pedRed)   this._lights.pedRed.emissiveIntensity   = pedGo ? 0.05 : 1.2;
+                if (this._lights.pedRed) this._lights.pedRed.emissiveIntensity = pedGo ? 0.05 : 1.2;
                 if (this._lights.pedGreen) this._lights.pedGreen.emissiveIntensity = pedGo ? 1.2 : 0.05;
             }
         };
@@ -543,7 +543,7 @@ export class Manhole extends WorldObject {
             color: this.color,
             roughness: 0.9,
             metalness: 0.6,
-            defines: { USE_UV: '' } 
+            defines: { USE_UV: '' }
         });
 
         let geo;
@@ -560,7 +560,7 @@ export class Manhole extends WorldObject {
 
         // --- POSICIÓN FINAL ---
         group.position.y = 0;
-this._applyTransform(group);
+        this._applyTransform(group);
 
         engine.renderer.scene.add(group);
         this.AsingProps(group, engine, true);

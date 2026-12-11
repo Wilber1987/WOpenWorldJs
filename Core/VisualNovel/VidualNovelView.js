@@ -14,7 +14,7 @@ export class VisualNovelView extends HTMLElement {
     this.Draw();
   }
   connectedCallback() {
-    ComponentsManager.modalFunction(this);
+   
   }
   Draw = async () => {
     this.shadowRoot?.append(this.UI)
@@ -52,7 +52,9 @@ export class VisualNovelView extends HTMLElement {
   }
   Connect() {
     if (!this.isConnected) {
-      document.body.append(this);
+      // @ts-ignore
+      document.body.append(this, document.body.firstChild);
+      ComponentsManager.modalFunction(this, undefined, true);
     }
   }
   Disconnect() {

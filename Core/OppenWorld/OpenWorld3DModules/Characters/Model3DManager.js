@@ -460,59 +460,38 @@ export class Model3DManager {
             const materials = Array.isArray(object.material) ? object.material : [object.material];
 
             for (const material of materials) {
-                if (!material || fixedMaterials.has(material)) continue;
+                // Evitar procesar dos veces el mismo material compartido entre mallas
+                if (fixedMaterials.has(material)) continue;
 
-                if (/shoes|boot|bota/i.test(object.name)) {
-                    //object.renderOrder = 1;
-                    for (const m of materials) {
-                        //m.depthTest = false;   // la bota siempre se pinta encima
-                        //m.depthWrite = false;
-                        //m.needsUpdate = true;
-                    }
-                }
+                const matName = `${object.name} ${material.name}`.toLowerCase();
+                const isHair = /hair|cabello|pelo/i.test(matName);
+                const isSkin = /skin|piel|body|cuerpo|face|rostro|head|cabeza|arm|hand|leg/i.test(matName);
 
-                const isHair = /hair|cabello|pelo/i.test(`${object.name} ${material.name}`);
                 if (isHair) {
                     fixedMaterials.add(material);
-
-                    // Alpha clip en vez de blend: evita el problema de orden de triángulos
                     material.transparent = false;
-                    material.alphaTest = 0.2;          // antes 0.5: más bajo = conserva líneas finas
-                    material.alphaToCoverage = true;   // con esto el borde sale suave aunque el umbral sea bajo
-
+                    material.alphaTest = 0.12; // un poco más permisivo para puntas finas
+                    material.alphaToCoverage = true;
                     material.depthWrite = true;
-                    material.alphaToCoverage = true; // suaviza bordes (requiere antialias: true)
                     material.side = this.THREE.DoubleSide;
+                    if ("metalness" in material) material.metalness = 0;
+                    if ("roughness" in material && !material.roughnessMap) material.roughness = 0.65;
+                    if ("envMapIntensity" in material) material.envMapIntensity = 0.5;
                     material.needsUpdate = true;
-                }
-
-
-                const isEyeShadow = /eyesshadow|eye[_\s-]*shadow/i.test(
-                    `${object.name} ${materials.map(m => m?.name || "").join(" ")}`
-                );
-
-                if (isEyeShadow) {
-                    object.renderOrder = 1001;
-
-                    for (const m of materials) {
-                        if (!m) continue;
-
-                        // La capa se dibuja por encima de los ojos
-                        m.depthTest = false;
-
-                        // No debe interferir con la profundidad de los ojos
-                        m.depthWrite = false;
-
-                        // Recorte de transparencia para conservar los detalles
-                        m.transparent = false;
-                        m.alphaTest = 0.2;
-
-                        // Suavizado de los bordes
-                        m.alphaToCoverage = true;
-
-                        m.side = this.THREE.DoubleSide;
-                        m.needsUpdate = true;
+                } else if ("metalness" in material) {
+                    fixedMaterials.add(material);
+                    // Si no es una pieza metálica explícita, evita efecto sobremetálico
+                    const isExplicitMetal = /metal|armor|armadura|sword|espada|coin|gold|oro|silver|plata/i.test(matName);
+                    if (!isExplicitMetal) {
+                        material.metalness = 0;
                     }
+                    if (isSkin && "roughness" in material && !material.roughnessMap) {
+                        material.roughness = 0.55;
+                    }
+                    if ("envMapIntensity" in material) {
+                        material.envMapIntensity = isSkin ? 0.65 : 0.45;
+                    }
+                    material.needsUpdate = true;
                 }
             }
         });

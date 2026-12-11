@@ -4,7 +4,7 @@
 // Personaje mide 3 tiles de alto ≈ 1.8 m → 1 tile ≈ 0.6 m
 // Cambia este valor si tu jugador tiene otra escala.
 // ============================================================
-export const METERS_TO_TILES = 1 / 0.6; // ≈ 1.6667
+export const METERS_TO_TILES = 1.2
 
 export class WorldObject {
     constructor(x, y, w, h, options = {}) {
@@ -65,10 +65,20 @@ export class WorldObject {
         }
     }
 
+    // Marca/desmarca superficies caminables (para usar desde cualquier render)
+    static markWalkable(obj, value = true) {
+        obj.userData.walkable = value;
+        return obj;
+    }
+
     AsingProps(visual, engine, isRendered) {
+        this._indicator = visual;
         this.visual = visual;
         this.engine = engine;
         this.rendered = isRendered;
+        // Solo se registran las mallas con userData.walkable === true.
+        // El renderer evita duplicados, así que llamarlo varias veces es inocuo.
+        engine?.renderer?.registerWalkable?.(visual);
     }
     occupies(tx, ty) {
         if (!this.blocksMovement) return false;
@@ -117,6 +127,18 @@ export class WorldObject {
         this._threeRef = engine.THREE;
         this._armed = false; // si el jugador aparece ya dentro del radio, no dispara
     }
+    _toLocal(wx, wy) {
+        const scale = this.scale || 1;
+        const cos = Math.cos(this.rotation ?? 0), sin = Math.sin(this.rotation ?? 0);
+        const dx = (wx - this.centerX) / scale;
+        const dy = (wy - this.centerY) / scale;
+        return {
+            lx: dx * cos - dy * sin + this.baseW * 0.5,
+            ly: dx * sin + dy * cos + this.baseH * 0.5,
+            scale
+        };
+    }
+
     _updateIndicator() {
         if (!this.action || !this.showIndicator || !this.engine) return;
 
@@ -212,9 +234,10 @@ export class WorldObject {
     }
     getState() { return null; }
     /**
- * Elimina la representación visual y el indicador.
- */
+     * Elimina la representación visual y el indicador.
+     */
     destroy() {
+        if (this.visual) this.engine?.renderer?.unregisterWalkable?.(this.visual);
         if (this._smokeRAF) cancelAnimationFrame(this._smokeRAF);
         if (this._smoke) {
             this._smoke.tex.dispose();
@@ -224,8 +247,8 @@ export class WorldObject {
         // Limpiar indicador
         if (this._indicator) {
             this._indicator.removeFromParent();
-            this._indicator.material.map?.dispose();
-            this._indicator.material.dispose();
+            this._indicator.material?.map?.dispose();
+            this._indicator.material?.dispose();
             this._indicator = null;
         }
 
@@ -280,6 +303,47 @@ export class WorldObject {
             ? (this.interactionLabel ?? this.name ?? 'Interactuar')
             : null;
     }
+
+    /**
+     * Rectángulos de colisión [x0, y0, x1, y1, ...] en el espacio LOCAL del objeto:
+     * origen en su esquina superior izquierda, unidades propias del objeto
+     * (metros en ModernProp, tiles en WorldObject/ModernVilla).
+     * Devuelve null para usar la colisión por rejilla de siempre.
+     */
+    getCollisionRects() { return null; }
+
+    /** El mapa usa esto para decidir si el objeto usa colisión exacta. */
+    isPreciseCollider() {
+        return this.blocksMovement && this.getCollisionRects() !== null;
+    }
+
+    _toLocal(wx, wy) {
+        const scale = this.scale || 1;
+        const bw = this.baseW ?? this.w / scale;
+        const bh = this.baseH ?? this.h / scale;
+        const cos = Math.cos(this.rotation ?? 0), sin = Math.sin(this.rotation ?? 0);
+        const dx = (wx - this.centerX) / scale;
+        const dy = (wy - this.centerY) / scale;
+        return {
+            lx: dx * cos - dy * sin + bw * 0.5,
+            ly: dx * sin + dy * cos + bh * 0.5,
+            scale
+        };
+    }
+
+    /** Círculo (mundo, en tiles) contra los rectángulos locales. */
+    collidesCircle(wx, wy, radius) {
+        const rects = this.getCollisionRects();
+        if (!rects || !this.blocksMovement) return false;
+        const { lx, ly, scale } = this._toLocal(wx, wy);
+        const r = radius / scale;
+        for (const q of rects) {
+            const nx = Math.max(q[0], Math.min(lx, q[2]));
+            const ny = Math.max(q[1], Math.min(ly, q[3]));
+            if ((lx - nx) ** 2 + (ly - ny) ** 2 < r * r) return true;
+        }
+        return false;
+    }
 }
 
 // ============================================================
@@ -287,8 +351,8 @@ export class WorldObject {
 // ============================================================
 export class ModernProp extends WorldObject {
     constructor(x, y, w, h, options = {}) {
-        const userScale = options.scale ?? 1;
-        const s = userScale * METERS_TO_TILES;
+        const userScale = options.scale ?? METERS_TO_TILES;
+        const s = userScale
 
         // Footprint final EN TILES para colisión
         const worldW = w * s;
@@ -459,7 +523,7 @@ export class ModernProp extends WorldObject {
         group.scale.setScalar(this.scale);            // ← aplica metros → tiles
         group.position.set(this.centerX, 0, this.centerY);
         //group.rotation.y = this.rotation ?? 0;
-        this._applyTransform(group);   
+        this._applyTransform(group);
         group.name = `${prefix}_${this.x}_${this.y}`;
         group.userData.worldObject = this;
         engine.renderer.scene.add(group);
@@ -541,6 +605,7 @@ export class VillageObject extends WorldObject {
             Math.abs(lz) <= this.localH / 2 + 1e-9
         );
     }
+
 
     _rng() {
         let a = this.seed >>> 0;

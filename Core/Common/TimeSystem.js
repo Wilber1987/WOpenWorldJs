@@ -48,6 +48,7 @@ export class TimeSystem {
         this.vnEngine.clearMenus?.();
         if (this.vnEngine.UI?.isConnected && this.vnEngine.currentScene) {
             this.vnEngine.startScene(this.vnEngine.currentScene);
+            this.updateTimeUI();
         }
     }
 

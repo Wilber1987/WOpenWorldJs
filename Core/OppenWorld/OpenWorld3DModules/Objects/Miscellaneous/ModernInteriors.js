@@ -1,4 +1,5 @@
 //@ts-check
+import { mergeConfig } from "../Structures/config.js";
 import { ModernProp, WorldObject } from "../WorldObjectModels.js";
 // @ts-ignore
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
@@ -11,7 +12,7 @@ const _intCache = new WeakMap();
 /**
  * @param {WeakKey} THREE
  */
-function interiorMaterials(THREE, colors = {}) {
+export function interiorMaterials(THREE, colors = {}) {
     if (_intCache.has(THREE)) {
         if (Object.keys(colors).length === 0) return _intCache.get(THREE);
     }
@@ -74,7 +75,7 @@ function interiorMaterials(THREE, colors = {}) {
     return mats;
 }
 
-const addFactory = () => (/** @type {any} */ group) => (/** @type {any} */ geo, /** @type {any} */ mat, /** @type {any} */ x, /** @type {any} */ y, /** @type {any} */ z, parent = group) => {
+export const addFactory = () => (/** @type {any} */ group) => (/** @type {any} */ geo, /** @type {any} */ mat, /** @type {any} */ x, /** @type {any} */ y, /** @type {any} */ z, parent = group) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
     m.castShadow = true; m.receiveShadow = true;
@@ -93,7 +94,7 @@ export class BedModern extends ModernProp {
      */
     constructor(x, y, options = {}) {
         super(x, y, 2.1, 1.7, options);
-        this.indicatorHeight = options.indicatorHeight ?? 1.1;
+        this.indicatorHeight = options.indicatorHeight ?? 2;
     }
 
     /**
@@ -194,7 +195,7 @@ export class SofaModern extends ModernProp {
      */
     constructor(x, y, options = {}) {
         super(x, y, 2.2, 0.95, options);
-        this.indicatorHeight = options.indicatorHeight ?? 1.1;
+        this.indicatorHeight = options.indicatorHeight ?? 1.5;
     }
 
     /**
@@ -237,7 +238,7 @@ export class TVModern extends ModernProp {
     constructor(x, y, options = {}) {
         super(x, y, 1.7, 0.45, options);
         this.on = false;
-        this.indicatorHeight = options.indicatorHeight ?? 1.5;
+        this.indicatorHeight = options.indicatorHeight ?? 2;
     }
 
     use() {
@@ -332,8 +333,10 @@ export class PendantLamp extends ModernProp {
      * @param {any} x
      * @param {any} y
      */
-    constructor(x, y, options = {}) {
+    constructor(x, y, options = { }) {
+        
         super(x, y, 1, 1, { ...options, blocks: options.blocks ?? false });
+      
         this.on = options.defaultOn ?? true;
         this.ceilingHeight = options.ceilingHeight ?? 2.7;
         this.indicatorHeight = options.indicatorHeight ?? 2.2;
@@ -608,7 +611,7 @@ export class FridgeModern extends ModernProp {
     constructor(x, y, options = {}) {
         super(x, y, 0.75, 0.75, options);
         this.open = false;
-        this.indicatorHeight = options.indicatorHeight ?? 1.6;
+        this.indicatorHeight = options.indicatorHeight ?? 2;
     }
 
     use() { this.open = !this.open; }
@@ -657,7 +660,7 @@ export class WashingMachine extends ModernProp {
     constructor(x, y, options = {}) {
         super(x, y, 0.65, 0.65, options);
         this.running = false;
-        this.indicatorHeight = options.indicatorHeight ?? 1.2;
+        this.indicatorHeight = options.indicatorHeight ?? 3;
     }
 
     use() { this.running = !this.running; }
@@ -791,7 +794,7 @@ export class DeskComputer extends ModernProp {
     constructor(x, y, options = {}) {
         super(x, y, 1.5, 0.75, options);
         this.on = false;
-        this.indicatorHeight = options.indicatorHeight ?? 1.3;
+        this.indicatorHeight = options.indicatorHeight ?? 2;
     }
 
     use() {
@@ -874,91 +877,3 @@ export class HousePlantIndoor extends ModernProp {
 // ============================================================
 // PISO ESTRUCTURAL
 // ============================================================
-
-/**
- * Piso/tabique estructural. Geometría en metros locales [0..w, 0..d],
- * centrada desplazando los hijos. El scale del grupo la pasa a tiles.
- */
-export class ApartmentShell extends ModernProp {
-    /**
-     * @param {number} x
-     * @param {number} y
-     */
-    constructor(x, y, options = {}) {
-        const w = options.width ?? 14;
-        const d = options.depth ?? 10;
-        super(x, y, w, d, options);
-
-        this.wallHeight = options.wallHeight ?? 2.7;
-
-        const t = 0.3;
-        const px0 = w * 0.5 - 0.15;
-        const px1 = w * 0.5 + 0.15;
-        const py0 = d * 0.5 - 0.15;
-        const py1 = d * 0.5 + 0.15;
-
-        this._wallRects = [
-            [0, 0, w * 0.44, t], [w * 0.56, 0, w, t],
-            [0, d - t, w, d],
-            [0, 0, t, d], [w - t, 0, w, d],
-            [px0, 0, px1, d * 0.15],
-            [px0, d * 0.25, px1, d * 0.65],
-            [px0, d * 0.75, px1, d],
-            [0, py0, w * 0.18, py1],
-            [w * 0.26, py0, w * 0.68, py1],
-            [w * 0.76, py0, w, py1]
-        ];
-    }
-
-    // Convierte celda de mundo → coords locales (metros 0..w, 0..d).
-    /**
-     * @param {number} tx
-     * @param {number} ty
-     */
-    occupies(tx, ty) {
-        if (!this.blocksMovement) return false;
-        // Centro del grupo en mundo = centerX/centerY. Coords locales en metros:
-        const lx = (tx + 0.5 - this.centerX) / this.scale + this.baseW / 2;
-        const ly = (ty + 0.5 - this.centerY) / this.scale + this.baseH / 2;
-        for (const r of this._wallRects) {
-            if (lx >= r[0] && lx <= r[2] && ly >= r[1] && ly <= r[3]) return true;
-        }
-        return false;
-    }
-
-    /**
-     * @param {{ THREE: any; }} engine
-     */
-    render(engine) {
-        if (this.rendered) return;
-        const THREE = engine.THREE;
-        const group = new THREE.Group();
-        const mat = interiorMaterials(THREE, this.colors);
-        const add = addFactory()(group);
-
-        const w = this.baseW, d = this.baseH, H = this.wallHeight;
-
-        // Suelo (coords 0..w, 0..d, se centra luego)
-        add(new THREE.BoxGeometry(w, 0.12, d), mat.woodLight, w / 2, 0.06, d / 2);
-
-        // Muros desde _wallRects
-        for (const r of this._wallRects) {
-            const rw = r[2] - r[0], rd = r[3] - r[1];
-            add(
-                new THREE.BoxGeometry(rw, H, rd),
-                mat.plasticWhite,
-                r[0] + rw / 2, H / 2, r[1] + rd / 2
-            );
-        }
-
-        // Centrar hijos: restar w/2, d/2 en XZ para que el centro coincida
-        // con la posición del grupo (centerX/centerY).
-        for (const child of group.children) {
-            child.position.x -= w / 2;
-            child.position.z -= d / 2;
-        }
-
-        this._finishGroup(engine, group, "ApartmentShell");
-        this.AsingProps(group, engine, true);
-    }
-}

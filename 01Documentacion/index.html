@@ -138,7 +138,7 @@ Character.Hide("Laura");
             </ul>
             <h3>Ejemplo de uso</h3>
             <pre><code class="language-javascript">
-vnEngine.defineScene('Home', [
+oppenWorldEngine.vnEngine.defineScene('Home', [
   Scene.Show("home_day"),
   Dialogue.Say("Narrador", "Has llegado a casa. ¿A dónde deseas ir?"),
   Flow.Choice([
@@ -496,7 +496,7 @@ Dana.State.Happy = "dana_smile";</code></pre>
             <div class="module-section">
                 <h3>Ejemplo Completo de Uso</h3>
                 <p>Definición de una escena con personaje, condición y menú:</p>
-                <pre><code class="language-javascript">vnEngine.defineScene('Bedroom', [
+                <pre><code class="language-javascript">oppenWorldEngine.vnEngine.defineScene('Bedroom', [
   Scene.Show("bedroom_day", "bedroom_ambience", true, true),
   Dialogue.Say("Tú", "¿Dana está despierta ya?"),
   Flow.If(Flow.Var("dana_sleeping", "!=", true), [
@@ -582,7 +582,7 @@ Dana.State.Happy = "dana_smile";</code></pre>
 const vnEngine = new VisualNovelEngine();
 
 // Definir una escena
-vnEngine.defineScene('Home', [
+oppenWorldEngine.vnEngine.defineScene('Home', [
   Scene.Show("home_day", "house_ambience"),
   Dialogue.Say("Narrador", "Has llegado a casa. ¿A dónde deseas ir?"),
   Flow.Choice([
@@ -600,7 +600,7 @@ vnEngine.startScene('Home');</code></pre>
                 <h3>5. Personalizar el Motor</h3>
                 <p>Puedes personalizar fácilmente el motor añadiendo tus propias escenas, diálogos y opciones. Por
                     ejemplo:</p>
-                <pre><code class="language-javascript">vnEngine.defineScene('Kitchen', [
+                <pre><code class="language-javascript">oppenWorldEngine.vnEngine.defineScene('Kitchen', [
   Scene.Show("kitchen_day", "kitchen_ambience"),
   Dialogue.Say("Narrador", "Estás en la cocina..."),
   Flow.Choice([
@@ -615,7 +615,7 @@ vnEngine.startScene('Home');</code></pre>
                 <h3>6. Ejemplo Completo</h3>
                 <p>Aquí tienes un ejemplo completo de una escena con menús flotantes, tablas y opciones posicionadas
                     manualmente:</p>
-                <pre><code class="language-javascript">vnEngine.defineScene('Bedroom', [
+                <pre><code class="language-javascript">oppenWorldEngine.vnEngine.defineScene('Bedroom', [
   Scene.Show("bedroom_day", "bedroom_ambience", true, true),
   Dialogue.Say("Tú", "Estoy en mi dormitorio..."),
   Flow.Choice([
@@ -655,7 +655,7 @@ import { Flow, Scene } from "./WOpenWorldJs/Core/VisualNovelModules.js";
 import "./Maps/MainMap.js";
 
 // Escena de inicio
-vnEngine.defineScene('start', [
+oppenWorldEngine.vnEngine.defineScene('start', [
   Scene.Show("Scene/main_background"), // Fondo principal
   Flow.Choice([
     Flow.Action("New Game", [Flow.Jump('MainMap')], { typeMenu: "MENU" }),
@@ -694,7 +694,7 @@ import { MapScene, Flow, Scene } from "../WOpenWorldJs/Core/VisualNovelModules.j
 import { MainMenu } from "../WOpenWorldJs/Core/core.js";
 
 // Definir MainMap
-vnEngine.defineScene('MainMap',
+oppenWorldEngine.vnEngine.defineScene('MainMap',
   MapScene.Go("Scene/home_menu", [
       Flow.Action("Home", [
           Flow.Jump("house_history")
@@ -890,7 +890,7 @@ export const Dana = new DanaModel();</code></pre>
                 <p>Una vez creado, puedes usar tu personaje desde cualquier bloque de historia:</p>
                 <pre><code class="language-javascript">// Escena donde aparece Dana
 //escena inical que se dispara desde el map main menu
-vnEngine.defineScene('house_history', [
+oppenWorldEngine.vnEngine.defineScene('house_history', [
     Flow.If(Flow.Var("DanaFriendshipLevel", "==", 0), [
         Scene.Show("Scene/home/home_day"),
         Dialogue.Say("Tú", "¡Estoy en casa!"),
@@ -906,7 +906,7 @@ vnEngine.defineScene('house_history', [
     )
 ]);
 //otra escena que se puede llamar desde cualquie parte del proyecto siempre que se haya importado correctamente los archivos
-vnEngine.defineScene('Dana_Home_0', [
+oppenWorldEngine.vnEngine.defineScene('Dana_Home_0', [
   Scene.Show("Scene/home/home_day", "Audio/house_ambience"),
   Dana.Show("Happy"), // Muestra Dana feliz
   Dialogue.Say("Dana", "¿Otra vez perdiendo el tiempo?"),
@@ -939,7 +939,7 @@ const HomeMenu = [
 ];
 
 //escena inical que se dispara desde el map main menu
-vnEngine.defineScene('house_history', [
+oppenWorldEngine.vnEngine.defineScene('house_history', [
     Flow.If(Flow.Var("DanaFriendshipLevel", "==", 0), [
         Scene.Show("Scene/home/home_day"),
         Dialogue.Say("Tú", "¡Estoy en casa!"),
@@ -965,7 +965,7 @@ function HomeStreetRandomEvent() {
 }
 
 // Escena inicial con mapa interactivo
-vnEngine.defineScene('Home',
+oppenWorldEngine.vnEngine.defineScene('Home',
   RoomScene.Go("Scene/home/home_day", [
     HomeStreetRandomEvent,
     Dialogue.Say("Narrador", "Has llegado a casa. ¿A dónde deseas ir?")

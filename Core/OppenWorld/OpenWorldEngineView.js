@@ -3,7 +3,6 @@ import { CharacterModel } from "../Common/CharacterModel.js";
 import { GameMap } from "./OpenWordModules/Models.js";
 import { ComponentsManager, html, WRender } from "../WDevCore/WModules/WComponentsTools.js";
 import { css } from "../WDevCore/WModules/WStyledRender.js";
-import { saveSystem, vnEngine } from "../VisualNovel/VisualNovelEngine.js";
 import { GameStartScreen } from "../Common/UIComponents/GameStartScreen.js";
 import { LoadScreen } from "../Common/UIComponents/LoadScreen.js";
 import { CharactersUtil } from "../Common/CharactersUtil.js";
@@ -11,16 +10,22 @@ import { CharactersUtil } from "../Common/CharactersUtil.js";
 import { GameEngine3D } from "./OpenWorld3DModules/GameEngine3D.js";
 import { AssetPreloader } from "./OpenWorld3DModules/Characters/AssetPreloader.js";
 import { WorldTimeSystem } from "./OpenWorld3DModules/Modules/WorldTimeSystem.js";
+import { CharacterManagerView } from "../Common/UIComponents/CharacterManagerView.js";
+import { GameMenu } from "../Common/UIComponents/GameMenu.js";
+import { SaveSystem } from "../Common/SaveSystem.js";
+import { VisualNovelEngine } from "../VisualNovel/VisualNovelEngine.js";
 
 class OpenWorldEngineView extends HTMLElement {
     /**
      * @typedef {Object} ComponentsConfig 
-        * @property {CharacterModel} [character] objeto
+        * @property {CharacterModel} character
         * @property {CharacterModel[]} [Characters]
         * @property {boolean} [isFullPerspective]
+        * @property {GameMenu} [GameMenu]
+        * @property {HTMLElement} screenView
     **/
     /**
-    * @param {ComponentsConfig} [Config] 
+    * @param {ComponentsConfig} Config 
     */
     constructor(Config) {
         super();
@@ -50,14 +55,21 @@ class OpenWorldEngineView extends HTMLElement {
         // @ts-ignore
         this.BattleCanvas = html`<canvas id="battle-canvas"></canvas>`;
         // Crear mensajes antes de Draw().
-        this.Draw();
+
+        this.CharacterManager = new CharacterManagerView([], { oppenWord: this, vnEngine: this.vnEngine });
 
         this.character = Config?.character;
         if (this.character) {
             this.character.CharacterActive = true;
         }
+        this.RegisterCharacters(this.character)
+
         /** @type {CharacterModel[]} */
-        this.Characters = Config?.Characters ?? [];
+        this.Characters = [];
+
+        // @ts-ignore
+        this.RegisterCharacters(Config?.Characters ?? this.Characters);
+
         if (this.character && !this.Characters.includes(this.character)) {
             this.Characters.push(this.character)
         } else if (!this.character && this.Characters.length > 0) {
@@ -66,7 +78,6 @@ class OpenWorldEngineView extends HTMLElement {
         if (this.character) {
             CharactersUtil.assignLeader(this.character, this.Characters)
         }
-        this.GameEngine;
 
         // Dentro del constructor, DESPUÉS de this.GameEngine = new GameEngine(this):
         // Crear canvas del minimapa (puede estar en el DOM o shadow DOM)
@@ -76,7 +87,7 @@ class OpenWorldEngineView extends HTMLElement {
             gameHoursPerRealSecond: 1 / 60,
             enabled: true
         });
-        vnEngine.SetWorldTimeSystem(this.WorldTimeSystem);
+
         this.World3DEngine = new GameEngine3D(this, {
             canvas: this.Canvas,
             battleCanvas: this.BattleCanvas,
@@ -98,7 +109,7 @@ class OpenWorldEngineView extends HTMLElement {
             backgroundColor: 'rgba(0, 0, 0, 0.7)'
         });
 
-        saveSystem.openWorldEngine = this;
+        
         // Crear canvas overlay para mensajes flotantes
         this.CanvasFloatingMessages = html`<canvas id="floating-messages"></canvas>`;
 
@@ -126,9 +137,19 @@ class OpenWorldEngineView extends HTMLElement {
         });
 
 
-        /**@type { GameStartScreen? } */
-        this.screenView = null;
+        /**@type { GameStartScreen } */
+        // @ts-ignore
+        this.screenView = Config?.screenView;
         this.LoadScreen = this.LoadScreen ?? new LoadScreen();
+        this.vnEngine = new VisualNovelEngine();
+        this.saveSystem =  new SaveSystem(this.vnEngine, this);
+        this.vnEngine.saveSystem = this.saveSystem;
+
+        this.vnEngine.SetWorldTimeSystem(this.WorldTimeSystem);
+
+        this.GameMenu = Config?.GameMenu ?? new GameMenu(this.screenView, this.CharacterManager, this);
+
+        this.Draw();
     }
     connectedCallback() {
         //this.StartEngine();
@@ -262,10 +283,21 @@ class OpenWorldEngineView extends HTMLElement {
         // return party.sort((a, b) => a.partyPosition - b.partyPosition);;
     }
     /**
-    * @param {CharacterModel} character 
+    * @param {CharacterModel[]} characters 
     */
-    async RegisterCharacter(character) {
-        //await this.GameEngine.RegisterCharacter(character);
+    async RegisterCharacters(...characters) {
+        if (this.World3DEngine || this.vnEngine) {
+            for (const char of characters) {
+                if (this.Characters.some(chara => chara == char)) {
+                    continue;
+                }
+                this.CharacterManager.Characters.push(char);
+                await char.RegisterWordMapCharacter()
+                this.Characters.push(char);
+                await this.World3DEngine?.RegisterCharacter(char)
+            }
+        }
+        this.CharacterManager.update();
     }
 
     update() {
@@ -316,8 +348,9 @@ class OpenWorldEngineView extends HTMLElement {
      */
     async GoToMap(mapName, xPos, yPos) {
         if (!this.isConnected) {
-            await this.Start(false);
+            document.body.append(this);
         }
+        await this.Start(false);
         await this.World3DEngine.GoToMap(
             mapName,
             Number.isFinite(xPos) && Number.isFinite(yPos) ? { x: xPos, y: yPos } : undefined
@@ -328,7 +361,7 @@ class OpenWorldEngineView extends HTMLElement {
         //   xPos && yPos ? { x: xPos, y: yPos } : undefined);
     }
     async Start(autoConnectMap = true) {
-        document.body.append(this);
+
         const progressEl = html`<p id="loading-progress">Preparando...</p>`
         const loadView = html`<div id="loading-screen" style="
             position: fixed; inset: 0;
@@ -382,7 +415,7 @@ class OpenWorldEngineView extends HTMLElement {
 
 
     SetTimeClass = () => {
-        const hour = vnEngine.TimeSystem.getCurrentTime().hour;
+        const hour = this.vnEngine.TimeSystem.getCurrentTime().hour;
         let time = "time-morning"
         if (hour >= 5 && hour < 15) time = "time-morning";
         else if (hour >= 15 && hour < 20) time = "time-afternoon";

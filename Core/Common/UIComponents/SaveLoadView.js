@@ -1,17 +1,19 @@
 //@ts-check
 
-import { saveSystem } from "../../VisualNovel/VisualNovelEngine.js";
 import { ComponentsManager, html } from "../../WDevCore/WModules/WComponentsTools.js";
 import { css } from "../../WDevCore/WModules/WStyledRender.js";
+import { SaveSystem } from "../SaveSystem.js";
 
 export class SaveLoadView extends HTMLElement {
     /**
    * Muestra menú de guardado/carga con slots
+   * @param {SaveSystem} saveSystem 
    * @param {boolean} isLoadMode 
    * @param {Function} [loadAction]
    */
-    constructor(isLoadMode, loadAction) {
+    constructor(saveSystem, isLoadMode, loadAction) {
         super();
+        this.saveSystem = saveSystem;
         this.loadAction = loadAction;
         this.attachShadow({ mode: 'open' });       
         this.Draw(isLoadMode);
@@ -32,12 +34,12 @@ export class SaveLoadView extends HTMLElement {
         this.shadowRoot?.append(this.CustomStyle);
         const screen = html`<div class="save-load-screen"></div>`
         const grid = html`<div class="save-load-grid"></div>`
-        saveSystem.vnEngine?.UI?.GetUIElement?.('save-load-screen');
+        this.saveSystemsaveSystem.vnEngine?.UI?.GetUIElement?.('save-load-screen');
         if (!screen || !grid) {
             console.warn('Elementos de UI para save/load no encontrados');
             return;
         }
-        const availableSlots = saveSystem.getAvailableSlots();
+        const availableSlots = this.saveSystem.getAvailableSlots();
         // Mostrar slots (máximo 8)
         for (let i = 1; i <= 8; i++) {
             const slotName = `slot${i}`;
@@ -62,7 +64,7 @@ export class SaveLoadView extends HTMLElement {
             if (isLoadMode && slotData?.timestamp) {
                 div.classList.add('has-save');
                 div.addEventListener('click', async () => {
-                    const success = await saveSystem.loadFromSlot(slotName);
+                    const success = await this.saveSystem.loadFromSlot(slotName);
                     if (success) {
                         if (this.loadAction) {
                             this.loadAction(this);
@@ -75,7 +77,7 @@ export class SaveLoadView extends HTMLElement {
                 div.addEventListener('click', () => {
                     const confirmed = confirm(`¿Sobrescribir "${slotName}"?`);
                     if (confirmed) {
-                        saveSystem.saveToSlot(slotName);
+                        this.saveSystem.saveToSlot(slotName);
                         // @ts-ignore
                         this.close();
                         // Refrescar vista si es necesario

@@ -692,7 +692,7 @@ export class SaveSystem {
      * @public
      */
     showSaveLoadScreen(isLoadMode = true, action) {
-        this.SaveLoadView = new SaveLoadView(isLoadMode, action);
+        this.SaveLoadView = new SaveLoadView(this, isLoadMode, action);
         this.SaveLoadView.Connect();
     }
 

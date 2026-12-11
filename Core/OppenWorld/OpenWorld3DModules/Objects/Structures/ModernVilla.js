@@ -120,12 +120,15 @@ export class ModernVilla extends WorldObject {
             [planterXf - planterW / 2, planterYf - 0.3,
              planterXf + planterW / 2, planterYf + 0.3]
         ];
+        this.usesPreciseCollision = true;
 
         // Murito de lindero izquierdo (solo si hay jardín)
         if (this.garden) {
             this._blockRects.push([-2.71, d * 0.075, -2.49, d * 0.825]);
         }
+
     }
+    getCollisionRects() { return this._blockRects; }
 
     /**
      * Colisión por SOLAPAMIENTO de AABBs: un tile bloquea si su área
@@ -143,8 +146,7 @@ export class ModernVilla extends WorldObject {
             if (x1 > r[0] && x0 < r[2] && y1 > r[1] && y0 < r[3]) return true;
         }
         return false;
-    }
-
+    }  
     // --------------------------------------------------
     // TEXTURAS PROCEDURALES
     // --------------------------------------------------
