@@ -4,7 +4,7 @@
 // Personaje mide 3 tiles de alto ≈ 1.8 m → 1 tile ≈ 0.6 m
 // Cambia este valor si tu jugador tiene otra escala.
 // ============================================================
-export const METERS_TO_TILES = 1.2
+export const METERS_TO_TILES = 1.5
 
 export class WorldObject {
     constructor(x, y, w, h, options = {}) {

@@ -249,7 +249,7 @@ export class ModernVilla extends WorldObject {
         return t;
     }
 
-    _indicator(THREE, key) {
+    _indicatorFunction(THREE, key) {
         const s = 96, c = document.createElement("canvas");
         c.width = c.height = s;
         const ctx = c.getContext("2d");
@@ -491,6 +491,7 @@ export class ModernVilla extends WorldObject {
         }
 
         // =============== INDICADORES ===============
+        this._indicator = this._indicatorFunction
         const indTex = this._indicator(THREE, this.interactionKey);
         const makeIndicator = (x, y, z) => {
             const sp = new THREE.Sprite(new THREE.SpriteMaterial({

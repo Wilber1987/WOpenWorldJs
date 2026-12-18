@@ -351,7 +351,7 @@ export class ApartmentShell extends ModernProp {
     }
 
     _toLocal(wx, wy) {
-        const scale = this.scale || 1;
+        const scale = this.scale || 1.2;
         const cos = Math.cos(this.rotation ?? 0), sin = Math.sin(this.rotation ?? 0);
         const dx = (wx - this.centerX) / scale;
         const dy = (wy - this.centerY) / scale;

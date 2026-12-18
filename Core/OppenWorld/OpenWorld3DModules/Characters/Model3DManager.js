@@ -469,14 +469,14 @@ export class Model3DManager {
 
                 if (isHair) {
                     fixedMaterials.add(material);
-                    material.transparent = false;
+                    //material.transparent = false;
                     material.alphaTest = 0.12; // un poco más permisivo para puntas finas
                     material.alphaToCoverage = true;
                     material.depthWrite = true;
                     material.side = this.THREE.DoubleSide;
-                    if ("metalness" in material) material.metalness = 0;
-                    if ("roughness" in material && !material.roughnessMap) material.roughness = 0.65;
-                    if ("envMapIntensity" in material) material.envMapIntensity = 0.5;
+                    //if ("metalness" in material) material.metalness = 0;W
+                    //if ("roughness" in material && !material.roughnessMap) material.roughness = 0.65;
+                    //if ("envMapIntensity" in material) material.envMapIntensity = 0.5;
                     material.needsUpdate = true;
                 } else if ("metalness" in material) {
                     fixedMaterials.add(material);

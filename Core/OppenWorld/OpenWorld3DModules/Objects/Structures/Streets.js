@@ -1,4 +1,6 @@
+//@ts-check
 import { WorldObject } from "../WorldObjectModels.js";
+import { mergeConfig } from "./config.js";
 
 /* =====================================================================
    PavedStreet: calle de pavimento con textura procedural de asfalto.

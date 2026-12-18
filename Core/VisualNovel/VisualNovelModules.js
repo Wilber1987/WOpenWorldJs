@@ -337,7 +337,7 @@ export class Flow {
     static PlayAudio(audio, loopAudio = true) {
         return {
             type: "audio",
-            audio: audio ? `${domainUrl}/${audio}` : null,
+            audio: audio ? `${domainUrl}/Audio/${audio}` : null,
             loopAudio
         };
     }

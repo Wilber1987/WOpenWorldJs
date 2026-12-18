@@ -34,7 +34,7 @@ export class SaveLoadView extends HTMLElement {
         this.shadowRoot?.append(this.CustomStyle);
         const screen = html`<div class="save-load-screen"></div>`
         const grid = html`<div class="save-load-grid"></div>`
-        this.saveSystemsaveSystem.vnEngine?.UI?.GetUIElement?.('save-load-screen');
+        this.saveSystem.vnEngine?.UI?.GetUIElement?.('save-load-screen');
         if (!screen || !grid) {
             console.warn('Elementos de UI para save/load no encontrados');
             return;
