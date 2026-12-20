@@ -71,12 +71,7 @@ export class CharacterModel {
 
         /**@type {Object.<string, any>} */
         this.SpritesFrames = {
-            normal: props?.SpritesFrames?.normal ?? 25,
-            idle: props?.SpritesFrames?.idle ?? 25,
-            walk: props?.SpritesFrames?.walk ?? 22,
-            battle: props?.SpritesFrames?.battle ?? 25,
-            attack: props?.SpritesFrames?.attack ?? 25,
-            death: props?.SpritesFrames?.death ?? 1,
+            normal: props?.SpritesFrames?.normal ?? 25,            
             mainSprite: props?.SpritesFrames?.mainSprite ?? 100
         }
         //estado del personaje
@@ -303,20 +298,7 @@ export class CharacterModel {
 
         await this.ChargeBasicSprites(isFullPerspective);
 
-        this.Sprites.walk = {
-            down: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wd/`, this.SpritesFrames.walk),
-            up: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wu/`, this.SpritesFrames.walk),
-            left: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wl/`, this.SpritesFrames.walk),
-            right: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wr/`, this.SpritesFrames.walk),
-        };
-
-        if (isFullPerspective) {
-            this.Sprites.walk.up_left = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wul/`, this.SpritesFrames.walk);
-            this.Sprites.walk.up_right = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wur/`, this.SpritesFrames.walk);
-            this.Sprites.walk.down_left = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wdl/`, this.SpritesFrames.walk);
-            this.Sprites.walk.down_right = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/wdr/`, this.SpritesFrames.walk);
-        }
-
+       
         this.isWordMapRegistered = true;
     }
 
@@ -338,34 +320,7 @@ export class CharacterModel {
     }
 
     ChargeBasicSprites = async (isFullPerspective = false) => {
-        if (this.SpritesDataAssets === this.Name) {
-            this.SpritesDataAssets = this.Name + "/normal";
-        }
-        if (this.isBasicRegistered) return;
-
-        if (this.isNPC !== true) {
-            this.Sprites.Normal = await this.loadSpriteSequence(
-                `Media/assets/sprites/${this.SpritesDataAssets}/Normal/`, this.SpritesFrames.normal
-            );
-            this.Sprites.idle = {
-                down: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/id/`, this.SpritesFrames.idle),
-                up: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/iu/`, this.SpritesFrames.idle),
-                left: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/il/`, this.SpritesFrames.idle),
-                right: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/ir/`, this.SpritesFrames.idle),
-            };
-            if (isFullPerspective) {
-                this.Sprites.idle.up_left = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/iul/`, this.SpritesFrames.idle);
-                this.Sprites.idle.up_right = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/iur/`, this.SpritesFrames.idle);
-                this.Sprites.idle.down_left = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/idl/`, this.SpritesFrames.idle);
-                this.Sprites.idle.down_right = await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/idr/`, this.SpritesFrames.idle);
-            }
-        } else {
-            this.Sprites.idle = {
-                down: await this.loadSpriteSequence(`Media/assets/sprites/${this.SpritesDataAssets}/id/`, this.SpritesFrames.idle),
-                up: undefined, left: undefined, right: undefined,
-            };
-        }
-        this.isBasicRegistered = true;
+       this.ChargeBasicSpritesForVN()
     }
 
     isFemale = false

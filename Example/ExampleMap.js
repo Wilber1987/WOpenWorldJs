@@ -31,10 +31,10 @@ import {
 } from "../Core/OppenWorld/OpenWorld3DModules/Objects/Miscellaneous/ParkElements.js";
 import { Alexandra } from "../../App/Characters/AlexandraCharacter.js";
 import { Alisa } from "../../App/Characters/AlisaCharacter.js";
-import { vnEngine } from "../Core/VisualNovel/VisualNovelEngine.js";
 import { CharacterModel } from "../Core/Common/CharacterModel.js";
 import { Lila } from "../../App/Characters/LilaCharacter.js";
 import { ApartmentShell } from "../Core/OppenWorld/OpenWorld3DModules/Objects/Structures/ApartmentShell.js";
+import { oppenWorldEngine } from "../../App/AppCore.js";
 const SIZE = 70;
 
 /** true = el portal se activa solo al acercarse; false = hay que pulsar la tecla de interacción. */
@@ -191,7 +191,7 @@ function buildStructures(map) {
     house(6, 41, -Math.PI / 2, id++, `Casa ${id}`);
 
     // --- FILA 4 (Sur, y=45..52) - DESPEJADA PARA PORTALES ---
-    
+
 
     //house(46, 46, Math.PI / 2, id++, `Casa ${id}`);
 
@@ -212,7 +212,7 @@ function buildStructures(map) {
     villa2.createGardenVegetation({ tree: { quality: "low" }, bush: { swayIntensity: 0.4 } }).forEach(v => map.place(v));
     map.place(villa2);
 
-    
+
 
     // --- MOBILIARIO URBANO (Farolas en la avenida central) ---
     for (let x = 18; x < 40; x += 6) {
@@ -445,7 +445,7 @@ function buildStructures(map) {
             // behavior: scene1, 
             interactionLabel: "Hablar con el guardia",
             action: (npc) => {
-                vnEngine.startScene("Prologue");
+                oppenWorldEngine.VnStartScene("Prologue");
             }
 
         }
