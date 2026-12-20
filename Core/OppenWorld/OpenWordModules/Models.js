@@ -55,7 +55,7 @@ export class GameMap {
             walls: {
                 ...{
                     enabled: isEnclosed,
-                    height: 4,
+                    height: 7,
                     thickness: 0.3,
                     color: '#777777'
                 },
@@ -123,9 +123,9 @@ export class GameMap {
         return 0.3 //-1 / (this.factorPerspectiva + 1)/TODO
     }
     /**
- * Devuelve la configuración que ThreeWorldRenderer
- * necesita para construir el escenario.
- */
+     * Devuelve la configuración que ThreeWorldRenderer
+     * necesita para construir el escenario.
+     */
     getRenderConfig() {
         return {
             type: this.type,
@@ -140,17 +140,16 @@ export class GameMap {
 
             environment: {
                 floor: { ...this.environment.floor },
-
                 walls: {
                     ...this.environment.walls,
                     sides: { ...this.environment.walls.sides }
                 },
-
-                ceiling: { ...this.environment.ceiling },
-
+                ceiling: {
+                    ...this.environment.ceiling,
+                    y: this.environment.ceiling.y ?? null
+                },
                 lighting: { ...this.environment.lighting },
             },
-
             spawn: {
                 x: this.spawnX,
                 y: this.spawnY
@@ -163,16 +162,41 @@ export class GameMap {
      */
     place(object) {
         if (!(object instanceof WorldObject)) {
-            throw new TypeError(
-                "GameMap.place() requiere una instancia de WorldObject"
-            );
+            throw new TypeError("GameMap.place() requiere una instancia de WorldObject");
+        }
+        this.objects ??= [];
+        this.objects.push(object);
+        this.refreshEnvironmentFromObjects();   // ← actualiza entorno
+        return object;
+    }
+    /**
+     * Recalcula el entorno (altura de muros y techo) a partir de los objetos
+     * colocados con place(). Llama a esto después de place() si añades
+     * estructuras que definen su propia altura.
+     */
+    refreshEnvironmentFromObjects() {
+        let maxWallHeight = this.environment.walls.height ?? 4;
+        let hasCeiling = this.environment.ceiling.enabled === true;
+        let ceilingY = null;
+
+        for (const o of this.objects) {
+            const cfg = o?.config ?? o?.constructor?.config ?? null;
+            if (!cfg) continue;
+
+            if (typeof cfg.wallHeight === "number") {
+                maxWallHeight = Math.max(maxWallHeight, cfg.wallHeight);
+            }
+            if (cfg.hasCeiling) {
+                hasCeiling = true;
+                // Convención: techo = 0.12 + wallHeight + 0.07 (como en los shells)
+                const y = (o._ceilingY ?? (0.12 + (cfg.wallHeight ?? 2.7) + 0.07));
+                ceilingY = ceilingY === null ? y : Math.max(ceilingY, y);
+            }
         }
 
-        this.objects ??= [];
-
-        this.objects.push(object);
-
-        return object;
+        this.environment.walls.height = maxWallHeight;
+        this.environment.ceiling.enabled = hasCeiling;
+        if (ceilingY !== null) this.environment.ceiling.y = ceilingY;
     }
 
     /**

@@ -1170,7 +1170,7 @@ export class PlanoApartmentShell extends ApartmentShell {
                 color: 0xe8e4dc,
                 roughness: 0.9,
                 metalness: 0.02,
-                transparent: true,
+                transparent: false,
                 opacity: 1.0
             });
             const ceilMesh = add(new THREE.BoxGeometry(w, 0.14, d), ceilingMat, w / 2, this._ceilingY, d / 2);
@@ -1180,8 +1180,8 @@ export class PlanoApartmentShell extends ApartmentShell {
             // Bloquea el sol aunque el techo visible esté oculto o transparente.
             // No escribe color ni profundidad: la cámara ve a través de ella.
             const roofShadowMat = new THREE.MeshBasicMaterial({
-                colorWrite: false,
-                depthWrite: false,
+                colorWrite: true,//LE DA COLOR AL TECHO
+                depthWrite: true,//LE DA COLOR AL TECHO
                 side: THREE.DoubleSide
             });
             const roofShadow = add(new THREE.BoxGeometry(w, 0.1, d), roofShadowMat, w / 2, 0.12 + H + 0.05, d / 2);

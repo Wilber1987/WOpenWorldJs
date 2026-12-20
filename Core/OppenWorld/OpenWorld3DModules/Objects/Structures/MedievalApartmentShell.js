@@ -120,7 +120,7 @@ function makeMedievalTexture(THREE, kind, hexColor, repeatX = 2, repeatY = 2) {
 export class MedievalApartmentShell extends ApartmentShell {
     static config = {
         width: 14, depth: 10,
-        wallHeight: 3.1, doorHeight: 2.15, hasCeiling: false,
+        wallHeight: 3.1, doorHeight: 2.15, hasCeiling: true,
         hasBeams: true,
         wallThickness: 0.36,
         doorInteractionRadius: 1.8,

@@ -398,8 +398,11 @@ export class ThreeWorldRenderer {
         if (true
             //type === "room" || type === "dungeon" || type === "battle"
         ) {
-            const m = this.cameraBoundsMargin;
-            const wallHeight = environment.walls?.height ?? 10;
+            const m = this.cameraBoundsMargin + 0.2;
+            const wallHeight = environment.walls?.height ?? 5;
+            const ceilingY = environment.ceiling?.enabled && environment.ceiling?.y != null
+                ? environment.ceiling.y
+                : wallHeight;
 
             this.cameraBounds = {
                 minX: m,
@@ -407,7 +410,7 @@ export class ThreeWorldRenderer {
                 minZ: m,
                 maxZ: height - m,
                 minY: 1.3,
-                maxY: Math.max(0.5, wallHeight - m) // techo
+                maxY: Math.max(0.5, ceilingY - m) // techo real si existe
             };
         } else {
             this.cameraBounds = null;
@@ -502,28 +505,21 @@ export class ThreeWorldRenderer {
 
         this.ground = ground;
 
-        // Mantener el cuerpo sólido original.
-        this._buildWorldBody({
-            w: width,
-            h: height,
-            bodyDepth: map.bodyDepth
-        }, group);
-
         // Cuadrícula de referencia.
         this._buildMapGrid(width, height, group);
     }
 
     /**
- * Construye una habitación rectangular.
- *
- * Coordenadas:
- * X = ancho
- * Z = profundidad
- * Y = altura
- *
- * @param {any} config
- * @param {THREE.Group} group
- */
+     * Construye una habitación rectangular.
+     *
+     * Coordenadas:
+     * X = ancho
+     * Z = profundidad
+     * Y = altura
+     *
+     * @param {any} config
+     * @param {THREE.Group} group
+     */
     _buildRoom(config, group) {
         const THREE = this.THREE;
 
@@ -1124,23 +1120,43 @@ export class ThreeWorldRenderer {
         const b = this.cameraBounds;
         const clamp = THREE.MathUtils.clamp;
 
-        // El punto que mira la cámara también debe quedar dentro del recinto.
         if (b) {
             focus.x = clamp(focus.x, b.minX, b.maxX);
             focus.y = clamp(focus.y, b.minY, b.maxY);
             focus.z = clamp(focus.z, b.minZ, b.maxZ);
         }
 
-        const horizontal = Math.cos(this.cameraPitch) * this.cameraDistance;
+        // --- NUEVO: distancia efectiva acotada al cajón ---
+        let distance = this.cameraDistance;
+        if (b) {
+            const sinP = Math.sin(this.cameraPitch);
+            const cosP = Math.cos(this.cameraPitch);
+            const sinY = Math.sin(this.cameraYaw);
+            const cosY = Math.cos(this.cameraYaw);
+
+            const maxDistY = sinP > 1e-6
+                ? (b.maxY - focus.y) / sinP
+                : Infinity;
+            const maxDistX = Math.abs(sinY * cosP) > 1e-6
+                ? (sinY > 0 ? b.maxX - focus.x : focus.x - b.minX) / Math.abs(sinY * cosP)
+                : Infinity;
+            const maxDistZ = Math.abs(cosY * cosP) > 1e-6
+                ? (cosY > 0 ? b.maxZ - focus.z : focus.z - b.minZ) / Math.abs(cosY * cosP)
+                : Infinity;
+
+            distance = Math.min(distance, maxDistY, maxDistX, maxDistZ);
+            distance = Math.max(distance, this.cameraMinDistance);
+        }
+
+        const horizontal = Math.cos(this.cameraPitch) * distance;
 
         const offset = new THREE.Vector3(
             Math.sin(this.cameraYaw) * horizontal,
-            Math.sin(this.cameraPitch) * this.cameraDistance,
+            Math.sin(this.cameraPitch) * distance,
             Math.cos(this.cameraYaw) * horizontal
         );
 
         if (b) {
-            // Acorta el vector de órbita hasta el primer límite que toque.
             let t = 1;
             const limit = (origin, delta, min, max) => {
                 if (delta > 1e-6) t = Math.min(t, (max - origin) / delta);
@@ -1151,7 +1167,6 @@ export class ThreeWorldRenderer {
             limit(focus.y, offset.y, b.minY, b.maxY);
             limit(focus.z, offset.z, b.minZ, b.maxZ);
 
-            // Nunca más cerca que cameraMinDistance (si cabe).
             const len = offset.length();
             const minT = Math.min(1, this.cameraMinDistance / Math.max(len, 1e-6));
             t = clamp(Math.max(t, minT), 0, 1);
@@ -1161,7 +1176,6 @@ export class ThreeWorldRenderer {
 
         this.camera.position.copy(focus).add(offset);
 
-        // Seguro final por si el mínimo de distancia empujó la cámara fuera.
         if (b) {
             const p = this.camera.position;
             p.x = clamp(p.x, b.minX, b.maxX);
@@ -1759,84 +1773,7 @@ export class ThreeWorldRenderer {
         this.scene.add(this.playerShadow);
     }
 
-    /** Textura procedural para romper la uniformidad del suelo. */
-    /**
-     * Construye el "cuerpo" del mundo: cuatro paredes de tierra y una base,
-     * de modo que el mapa sea un bloque sólido (no una hoja plana) y no se
-     * pueda ver por debajo ni por los lados, sea cual sea el pitch.
-     * @param {{w:number,h:number,bodyDepth?:number}} map
-     * @param {any} group
-     */
-    _buildWorldBody(map, group) {
-        const THREE = this.THREE;
-        const w = map.w;
-        const h = map.h;
-        const d = map.bodyDepth ?? 14;
 
-        const earthTex = this._createEarthTexture();
-        const body = new THREE.Group();
-        body.name = "WorldBody";
-
-        /**
-         * @param {number} width  ancho del plano
-         * @param {number} height alto del plano
-         * @param {any} mat
-         * @param {number} repeatU repeticiones horizontales de la textura
-         */
-        const makePlane = (width, height, mat, repeatU) => {
-            const geo = new THREE.PlaneGeometry(width, height);
-            const uv = geo.attributes.uv;
-            for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * repeatU);
-            return new THREE.Mesh(geo, mat);
-        };
-
-        const wallMat = new THREE.MeshStandardMaterial({
-            map: earthTex,
-            roughness: 1,
-            metalness: 0,
-            side: THREE.FrontSide
-        });
-        // La textura cubre d/2 unidades de ancho para mantener la proporción.
-        const rep = (/** @type {number} */ len) => Math.max(1, len / (d / 2));
-
-        // Norte (z = 0), mira hacia -Z.
-        const north = makePlane(w, d, wallMat, rep(w));
-        north.position.set(w / 2, -d / 2, 0);
-        north.rotation.y = Math.PI;
-
-        // Sur (z = h), mira hacia +Z.
-        const south = makePlane(w, d, wallMat, rep(w));
-        south.position.set(w / 2, -d / 2, h);
-
-        // Oeste (x = 0), mira hacia -X.
-        const west = makePlane(h, d, wallMat, rep(h));
-        west.position.set(0, -d / 2, h / 2);
-        west.rotation.y = -Math.PI / 2;
-
-        // Este (x = w), mira hacia +X.
-        const east = makePlane(h, d, wallMat, rep(h));
-        east.position.set(w, -d / 2, h / 2);
-        east.rotation.y = Math.PI / 2;
-
-        // Base (mira hacia abajo).
-        const bottomMat = new THREE.MeshStandardMaterial({
-            color: 0x1c1410,
-            roughness: 1,
-            metalness: 0
-        });
-        const bottom = new THREE.Mesh(new THREE.PlaneGeometry(w, h), bottomMat);
-        bottom.rotation.x = Math.PI / 2;
-        bottom.position.set(w / 2, -d, h / 2);
-
-        for (const m of [north, south, west, east, bottom]) {
-            m.castShadow = false;
-            m.receiveShadow = false;
-            body.add(m);
-        }
-
-        group.add(body);
-        this.worldBody = body;
-    }
 
     /**
      * Textura vertical de estratos: labio de hierba arriba, tierra en el
