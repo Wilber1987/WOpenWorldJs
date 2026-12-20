@@ -53,6 +53,9 @@ export class GameEngine3D {
         this.Characters = view.Characters ?? [];
         this.SelectedCharacter = view.character ?? this.Characters[0] ?? null;
         this.active = false;
+        // Controles del jugador habilitados. Al desactivarlos (setInputEnabled)
+        // se congelan teclado/cámara/interacciones SIN detener el loop ni las animaciones.
+        this.inputEnabled = true;
         this.keys = new Set();
         this.lastTime = 0;
         this.rafId = 0;
@@ -70,6 +73,7 @@ export class GameEngine3D {
         this._onKeyUp = this._onKeyUp.bind(this);
         this._onBlur = () => this.keys.clear();
         this._onWheel = (/** @type {{ preventDefault: () => void; deltaY: number; }} */ event) => {
+            if (!this.inputEnabled) return;
             event.preventDefault();
             // Rueda arriba acerca; rueda abajo aleja.
             const factor = Math.exp(-event.deltaY * 0.001);
@@ -85,6 +89,7 @@ export class GameEngine3D {
         this.invertMouseX = options.invertMouseX ?? false;
 
         this._onMouseDown = (/** @type {{ button: number; preventDefault: () => void; clientX: number; clientY: number; }} */ event) => {
+            if (!this.inputEnabled) return;
             if (event.button !== 2) return;          // solo clic derecho
             event.preventDefault();
             this._rotating = true;
@@ -95,6 +100,7 @@ export class GameEngine3D {
         };
 
         this._onMouseMove = (/** @type {{ clientX: number; clientY: number; }} */ event) => {
+            if (!this.inputEnabled) return;
             if (!this._rotating) return;
 
             const dx = event.clientX - this._lastMouse.x;
@@ -306,12 +312,30 @@ export class GameEngine3D {
 
     resume() { this.start(); }
 
+    /**
+     * Activa/desactiva los controles del jugador (movimiento por teclado, cámara
+     * y interacciones) SIN detener el loop de render ni las animaciones del mundo.
+     * Útil para congelar el control durante escenas de novela visual dejando el
+     * mundo "vivo" detrás. Al desactivar se limpian las teclas presionadas para
+     * evitar teclas pegadas.
+     * @param {boolean} enabled
+     */
+    setInputEnabled(enabled) {
+        this.inputEnabled = Boolean(enabled);
+        if (!this.inputEnabled) {
+            this.keys.clear();
+            this._interactPressed = false;
+            this._rotating = false;
+        }
+    }
+
     setSize() { this.renderer.resize(); }
 
     /**
      * @param {{ key: string; preventDefault: () => void; }} event
      */
     _onKeyDown(event) {
+        if (!this.inputEnabled) return;
         const key = event.key.toLowerCase();
 
         if (key === this.interactKey || key === "q") {
@@ -440,7 +464,8 @@ export class GameEngine3D {
         // bloqueamos movimiento del mundo.
         const blocked =
             this._isActionExecuting ||
-            this.battleSystem?.isActive === true;
+            this.battleSystem?.isActive === true ||
+            !this.inputEnabled;
 
         // Un personaje caído (hp <= 0) queda tumbado en el mapa y no puede moverse.
         this.syncDeathStates();

@@ -414,12 +414,15 @@ class OpenWorldEngineView extends HTMLElement {
     }
 
     VnStartScene =(/** @type {string | null} */ sceneName)=> {
-        this.World3DEngine.active = false;
+        // Soft-pause: solo se congelan los controles (teclado, cámara e interacciones).
+        // El loop de render y las animaciones del mundo siguen vivos detrás de la escena VN.
+        this.World3DEngine.setInputEnabled(false);
         this.vnEngine.startScene(sceneName);
     }
 
     VnDisconnect = ()=> {
-        this.World3DEngine.active = true;
+        // Re-habilita los controles del motor 3D (el loop nunca se detuvo).
+        this.World3DEngine.setInputEnabled(true);
         this.vnEngine.Disconnect();
     }
 
