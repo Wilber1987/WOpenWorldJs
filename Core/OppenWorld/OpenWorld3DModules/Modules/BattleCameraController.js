@@ -112,8 +112,6 @@ export class BattleCameraController {
         this.distance = this.THREE.MathUtils.clamp(this.distance / factor, this.minDistance, this.maxDistance);
     }
 
-    setFocus(position) { this.focus.copy(position); }
-
     /** @param {number} dt */
     update(dt) {
         if (!this.active) return;

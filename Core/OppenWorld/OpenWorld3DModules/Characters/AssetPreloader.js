@@ -40,38 +40,6 @@ export class AssetPreloader {
     }
 
     static get(url) { return this.entries.get(url) ?? null; }
-    static isReady(url) { return this.entries.has(url); }
-
-
-    /**
-     * Carga varios modelos en paralelo. Útil para el loading screen inicial.
-     * @param {string[]} urls
-     * @param {(done: number, total: number) => void} [onProgress]
-     */
-    static async loadMany(urls, onProgress) {
-        const total = urls.length;
-        let done = 0;
-
-        const tasks = urls.map(async (url) => {
-            await this.load(url);
-            done++;
-            onProgress?.(done, total);
-        });
-
-        await Promise.all(tasks);
-    }
-
-
-
-    /**
-     * Precarga el modelo de un personaje si tiene model3d definido.
-     * @param {any} character
-     */
-    static async preloadCharacter(character) {
-        const cfg = character.getModel3DConfig?.();
-        if (!cfg?.url) return null;
-        return this.load(cfg.url);
-    }
 
     /**
      * Precarga todos los modelos de una lista de personajes.

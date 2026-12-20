@@ -199,12 +199,7 @@ export class GameMap {
         if (ceilingY !== null) this.environment.ceiling.y = ceilingY;
     }
 
-    /**
-     * @param {WorldObject} mapObject
-     */
-    addObject(mapObject) {
-        this.objects.push(mapObject);
-    }
+
     /**
      * @param {number} tx
      * @param {number} ty
@@ -387,16 +382,6 @@ export class GameMap {
     }
 
     /**
-     * Función pública para verificar si un NPC se puede colocar correctamente
-     * @param {number} x 
-     * @param {number} y 
-     * @returns {boolean}
-     */
-    canPlaceNPCAt(x, y) {
-        return !this._isPositionBlocked(x, y);
-    }
-
-    /**
      * @param {string|HTMLImageElement} imgOrUrl
      * @returns {HTMLImageElement?}
      */
@@ -410,49 +395,6 @@ export class GameMap {
             return img;
         }
         return null;
-    }
-
-    /**
-     * Obtiene la posición real del NPC desde MapData
-     * @param {CharacterModel} npc
-     * @param {GameMap} map
-     * @returns {{ x: number, y: number, action: Function|null, ActionQuestion: Function|null }}
-     */
-    // En GameEngine.js - método _getNPCPosition() actualizado
-    _getNPCPosition(npc, map) {
-        // Buscar datos del mapa para este NPC
-        let mapData = null;
-        if (npc.MapData) {
-            mapData = npc.MapData.find(data => data.name === map.name);
-        }
-
-        if (mapData && typeof mapData.posX === 'number' && typeof mapData.posY === 'number') {
-            // 👉 ELIMINAR verificación de posición bloqueada para evitar recursión
-            // Simplemente usar la posición del MapData
-            return {
-                x: mapData.posX,
-                y: mapData.posY,
-                action: mapData.action || null,
-                ActionQuestion: mapData.ActionQuestion || null,
-            };
-        } else {
-            // Sin MapData válido, colocar en posición aleatoria
-            const randomPos = map._findRandomUnblockedPosition();
-            return {
-                x: randomPos.x,
-                y: randomPos.y,
-                action: null,
-                ActionQuestion: null
-            };
-        }
-    }
-
-    /**
-     * @param {CharacterModel} DanaCharacter
-     */
-    removeNpc(DanaCharacter) {
-        console.log(this.NPCs.indexOf(DanaCharacter));
-        this.NPCs.splice(this.NPCs.indexOf(DanaCharacter), 1);
     }
 
 }

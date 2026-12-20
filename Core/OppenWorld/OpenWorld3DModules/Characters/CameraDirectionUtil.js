@@ -104,15 +104,4 @@ export class CameraDirectionUtil {
         };
     }
 
-    /**
-     * Offset "detrás" en mundo = -avance * distancia.
-     * @param {any} THREE
-     * @param {any} camera
-     * @param {string} direction
-     * @param {number} distance
-     */
-    static getWorldBehind(THREE, camera, direction, distance) {
-        const a = this.getWorldAdvance(THREE, camera, direction);
-        return { x: -a.x * distance, z: -a.z * distance };
-    }
 }

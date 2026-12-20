@@ -61,7 +61,7 @@ await gameEngine3D.startBattle(party, enemies);
 
 Presets (botones arriba a la derecha o teclas 1/2/3): `third` (tercera persona, detrás del combatiente activo), `isometric` y `topdown` (cenital). Un preset **no fija** la cámara: la lleva a una pose inicial con una transición suave. Después el usuario puede rotar (clic derecho / flechas / Z-C), inclinar (arrastrar / R-F) y hacer zoom (rueda / +-) libremente. En `third`, mientras el usuario no toque la cámara, esta acompaña al combatiente activo en cada turno.
 
-`setCameraPreset(name)` aplica un preset; `setCameraMode()` sigue aceptando los nombres antiguos (`follow`→`third`, `battle`/`cinematic`→`isometric`).
+`setCameraPreset(name)` aplica un preset (`third`, `isometric`, `topdown`).
 
 ## Animaciones de habilidad
 

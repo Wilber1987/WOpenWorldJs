@@ -684,13 +684,6 @@ export class BattleSystem3D {
     }
 
     /**
-     * @param {string[]} args
-     */
-    _debug(...args) {
-        if (this.battleOptions?.debug) console.log("[BattleSystem3D]", ...args);
-    }
-
-    /**
      * @param {CharacterModel} actor
      */
     _runEnemyTurn(actor) {
@@ -842,7 +835,6 @@ export class BattleSystem3D {
             home: (user._battlePosition ?? actor?.root.position ?? new this.THREE.Vector3()).clone()
         };
         if (melee) this._setActorState(user, "walk");
-        //this._debug("useSkill", { user: user.Name, ally: !user.isEnemy, skill: skill.name, support, targets: targets.map(t => t.Name), state: stateName, melee, clip: clipDuration, attackDuration: this.pendingAction.attackDuration });
         this._log(`${user.Name ?? "Combatiente"} usa ${skill.name ?? "un ataque"}.`);
         this._emit("onAction", { user, skill, targets });
         this._renderInteractionMenu();
@@ -933,7 +925,6 @@ export class BattleSystem3D {
         this.pendingAction = null;
         if (a) this._snapToHome(a.user);
         if (a && !isDead(a.user)) this._setActorState(a.user, "battle");
-        //this._debug("finishAction", a?.user?.Name);
         if (this._checkBattleEnd()) this.endTurn();
     }
 
@@ -1288,17 +1279,6 @@ export class BattleSystem3D {
     }
 
     /**
-     * @param {string | number} mode
-     */
-    setCameraMode(mode) {
-        const legacy = { follow: "third", battle: "isometric", cinematic: "isometric" };
-        // @ts-ignore
-        const preset = legacy[mode] ?? mode;
-        // @ts-ignore
-        if (BATTLE_CAMERA_PRESETS[preset]) return this.setCameraPreset(preset);
-        return false; // "free": la cámara ya es libre en cuanto el usuario la mueve.
-    }
-    /**
      * @param {number} yaw
      */
     rotateCamera(yaw, pitch = 0) { this.camera.rotate(yaw, pitch); }
@@ -1377,19 +1357,6 @@ export class BattleSystem3D {
         const callback = this.battleOptions?.[name];
         if (typeof callback === "function") callback(detail, this);
         this.engine.view?.dispatchEvent?.(new CustomEvent(`battle3d:${name.slice(2).toLowerCase()}`, { detail }));
-    }
-
-    /**
-     * @param {any} target
-     */
-    selectTarget(target) {
-        if (this._targeting) return this.toggleTarget(target);
-        if (this.combatants.includes(target) && !isDead(target)) {
-            this.selectedTarget = target;
-            this._emit("onTarget", { target });
-            return true;
-        }
-        return false;
     }
 
     // ------------------------------------------------------------------ targeteo

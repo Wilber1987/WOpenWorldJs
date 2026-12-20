@@ -28,23 +28,3 @@ export function getGltfPromise(url, loaderProvider) {
     return p;
 }
 
-/** ¿Hay una carga en curso o completada para esta URL? */
-export function peekGltf(url) {
-    return gltfPromises.get(url) ?? null;
-}
-
-/** ¿La URL ya está resuelta (sin esperar)? */
-export function isGltfResolved(url) {
-    const p = gltfPromises.get(url);
-    if (!p) return false;
-    // Una promesa resuelta devuelve valor inmediato con este truco:
-    let resolved = false;
-    p.then(() => { resolved = true; }, () => { resolved = false; });
-    // Nota: esto es síncrono solo si ya estaba resuelta en microtask previo.
-    return resolved;
-}
-
-/** Limpia la caché (cambio de sesión / logout). */
-export function clearGltfCache() {
-    gltfPromises.clear();
-}

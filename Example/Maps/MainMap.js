@@ -100,7 +100,6 @@ oppenWorldEngine.vnEngine.defineScene("danaJoinHistory", [
             DanaCharacter.Say("Claro"),
             () => {
                 DanaCharacter.follow(Warrior);
-                //ciudad1.removeNpc(DanaCharacter);
                 vnEngine.Disconnect()
             }
         ], { render: Flow.Var("DanaJoin", "!=", true) }),
@@ -184,7 +183,7 @@ const battle = () => {
             },
             isEnemy: true,
             SpritesFrames: { attack: 25 },
-            Skills: [oppenWorldEngine.GameEngine.battleSystem.createBasicAttack()]
+            Skills: [new SkillModel({})]
         }),
         new CharacterModel({
             Name: "goblin",
@@ -196,7 +195,7 @@ const battle = () => {
             },
             SpritesFrames: { attack: 25 },
             isEnemy: true,
-            Skills: [oppenWorldEngine.GameEngine.battleSystem.createBasicAttack()]
+            Skills: [new SkillModel({})]
         }),
         new CharacterModel({
             Name: "goblin",
@@ -208,7 +207,7 @@ const battle = () => {
             },
             SpritesFrames: { attack: 25 },
             isEnemy: true,
-            Skills: [oppenWorldEngine.GameEngine.battleSystem.createBasicAttack()]
+            Skills: [new SkillModel({})]
         })
     ];
 

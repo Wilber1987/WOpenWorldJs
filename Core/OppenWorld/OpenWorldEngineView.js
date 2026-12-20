@@ -79,7 +79,6 @@ class OpenWorldEngineView extends HTMLElement {
             CharactersUtil.assignLeader(this.character, this.Characters)
         }
 
-        // Dentro del constructor, DESPUÉS de this.GameEngine = new GameEngine(this):
         // Crear canvas del minimapa (puede estar en el DOM o shadow DOM)
         this.WorldTimeSystem = new WorldTimeSystem({
             initialHour: 8,
@@ -240,9 +239,6 @@ class OpenWorldEngineView extends HTMLElement {
     // VERSION 3D
     async StartEngine() {
 
-        // No arrancar GameEngine.update(): el loop Canvas antiguo queda inactivo.
-        // Conservamos active=true para evitar que su listener de window-focus
-        // llame resume() y reactive accidentalmente el renderer 2D.
         this.World3DEngine.setSize();
         this.World3DEngine.start();
         // 🔁 Loop de UI independiente, throttleado a ~10 fps (cada 100 ms)
@@ -271,16 +267,16 @@ class OpenWorldEngineView extends HTMLElement {
      * @returns {CharacterModel[]} 
      * */
     GetParty(...aditionalMembers) {
-        // const party = this.GameEngine.Characters.filter(
-        //     character => character.partyPosition != undefined
-        // )
-        // if (party.length == 0) {
-        //     this.GameEngine.SelectedCharacter.partyPosition = 0;
-        //     return this.GetParty(...aditionalMembers);
-        // }
-        // party.push(...aditionalMembers)
-        // // @ts-ignore
-        // return party.sort((a, b) => a.partyPosition - b.partyPosition);;
+        const party = this.Characters.filter(
+            character => character.partyPosition != undefined
+        );
+        if (party.length == 0 && this.character) {
+            this.character.partyPosition = 0;
+            party.push(this.character);
+        }
+        party.push(...aditionalMembers);
+        // @ts-ignore
+        return party.sort((a, b) => a.partyPosition - b.partyPosition);
     }
     /**
     * @param {CharacterModel[]} characters 
@@ -313,7 +309,6 @@ class OpenWorldEngineView extends HTMLElement {
             // @ts-ignore
             this.style.opacity = 0;
             this.style.pointerEvents = "none"
-            //this.GameEngine.active = false
         }, 500);
     }
     connectToDom = () => {
@@ -325,11 +320,6 @@ class OpenWorldEngineView extends HTMLElement {
 
         this.World3DEngine?.dispose();
 
-        // Detener el motor
-        if (this.GameEngine) {
-            //this.GameEngine.active = false;
-        }
-
         // Opcional: limpiar listeners (aunque window listeners persisten)
         // Si quieres ser estricto, guarda referencias a los handlers y remuévelos.
     }
@@ -337,8 +327,6 @@ class OpenWorldEngineView extends HTMLElement {
      * @param {GameMap} map
      */
     AddMap(map) {
-        //TODO OLD
-        //this.GameEngine.addMap(map);
         this.World3DEngine.addMap(map);
     }
     /**
@@ -356,9 +344,6 @@ class OpenWorldEngineView extends HTMLElement {
             Number.isFinite(xPos) && Number.isFinite(yPos) ? { x: xPos, y: yPos } : undefined
         );
         this.StartEngine()
-        // @ts-ignore
-        //this.GameEngine.GoToMap(mapName,
-        //   xPos && yPos ? { x: xPos, y: yPos } : undefined);
     }
     async Start(autoConnectMap = true) {
 
@@ -384,9 +369,6 @@ class OpenWorldEngineView extends HTMLElement {
         // 4. Ocultar loading screen
         ComponentsManager.modalFunction(loadView)
         loadView.remove()
-        if (autoConnectMap) {
-            //await this.GoToMap(Object.keys(this.GameEngine.maps)[0])
-        }
     }
     /**
      * @param {CharacterModel[]} enemies
@@ -404,12 +386,9 @@ class OpenWorldEngineView extends HTMLElement {
             setTimeout(() => {
                 this.LoadScreen.hide();
             }, 1000);
-            //this.GameEngine.battleSystem.startBattle(party, enemies);
         } catch (error) {
             console.error('❌ Error cargando sprites de batalla:', error);
             this.LoadScreen.hide();
-            // Fallback: iniciar batalla aunque los sprites no estén completos
-            //this.GameEngine.battleSystem.startBattle(party, enemies);
         }
     }
 

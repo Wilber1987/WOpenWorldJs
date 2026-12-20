@@ -102,6 +102,8 @@ export class ThreeWorldRenderer {
         //     0xffffff,
         //     2.2
         // );
+        
+        this.limitCamera = true;
 
         // Rotación orbital completa.
         this.cameraYaw = Math.PI / 4;
@@ -179,8 +181,6 @@ export class ThreeWorldRenderer {
 
         this._sunDir = new THREE.Vector3(0, 1, 0);
         this._setupSunShadows();
-        //SE COMENTA PORQUE NO TIENE SENTIDO POR EL MOEMTNO
-        //this._createPlayerShadow();
         this.scene.fog = new THREE.Fog(0x87a9bd, 35, 140);
 
         this.sunLight.position.set(10, 20, 8);
@@ -307,7 +307,6 @@ export class ThreeWorldRenderer {
         // 3. OutputPass (mantiene los colores y el tone mapping correctos)
         const outputPass = new OutputPass();
         this.composer.addPass(outputPass);
-
         this.resize();
     }
 
@@ -395,9 +394,7 @@ export class ThreeWorldRenderer {
         };
 
         // Límites de cámara según el tipo de mapa.
-        if (true
-            //type === "room" || type === "dungeon" || type === "battle"
-        ) {
+        if (this.limitCamera) {
             const m = this.cameraBoundsMargin + 0.2;
             const wallHeight = environment.walls?.height ?? 5;
             const ceilingY = environment.ceiling?.enabled && environment.ceiling?.y != null
@@ -1048,14 +1045,6 @@ export class ThreeWorldRenderer {
 
         this.updateCameraPose();
 
-        if (this.playerShadow) {
-            const k = 0.5 / Math.max(this._sunDir.y, 0.25); // más larga con sol bajo
-            this.playerShadow.position.set(
-                position.x - this._sunDir.x * k * 0.5,
-                groundY + 0.03,
-                position.y - this._sunDir.z * k * 0.5
-            );
-        }
         // Importante: orientar después de actualizar la cámara.
         this.updatePlayerBillboard();
         this.updateCharacterAreaLight(position, groundY);
@@ -1244,119 +1233,7 @@ export class ThreeWorldRenderer {
             s.material.dispose();
         }
         this.sunMesh?.material.map?.dispose();
-        if (this.playerShadow) {
-            this.scene.remove(this.playerShadow);
-            this.playerShadow.material.map.dispose();
-            this.playerShadow.material.dispose();
-            this.playerShadow.geometry.dispose();
-        }
     }
-
-    debugDepth() {
-        if (!this.playerSprite) return;
-
-        console.log("PLAYER:", {
-            position: this.playerSprite.position.toArray(),
-            depthTest: this.playerSprite.material.depthTest,
-            depthWrite: this.playerSprite.material.depthWrite,
-            renderOrder: this.playerSprite.renderOrder,
-            visible: this.playerSprite.visible
-        });
-        console.log("PLAYER:", {
-            position: this.playerSprite.position.toArray(),
-            distanceToCamera: this.playerSprite.position.distanceTo(
-                this.camera.position
-            ),
-            depthTest: this.playerSprite.material.depthTest,
-            depthWrite: this.playerSprite.material.depthWrite
-        });
-
-        console.log("SCENE OBJECTS:");
-
-        this.scene.traverse((/** @type {{ isMesh: any; isSprite: any; name: any; type: any; getWorldPosition: (arg0: any) => { (): any; new (): any; toArray: { (): any; new (): any; }; distanceTo: { (arg0: any): any; new (): any; }; }; renderOrder: any; material: { depthTest: any; depthWrite: any; }; visible: any; parent: { name: any; }; }} */ object) => {
-            if (object.isMesh || object.isSprite) {
-                console.log({
-                    name: object.name,
-                    type: object.type,
-                    position: object.getWorldPosition(
-                        new THREE.Vector3()
-                    ).toArray(),
-                    renderOrder: object.renderOrder,
-                    depthTest: object.material?.depthTest,
-                    depthWrite: object.material?.depthWrite
-                });
-                const material = object.material;
-                console.log({
-                    name: object.name,
-                    type: object.type,
-                    position: object.getWorldPosition(
-                        new THREE.Vector3()
-                    ).toArray(),
-                    distanceToCamera: object.getWorldPosition(
-                        new THREE.Vector3()
-                    ).distanceTo(this.camera.position),
-                    renderOrder: object.renderOrder,
-                    depthTest: material?.depthTest,
-                    depthWrite: material?.depthWrite,
-                    visible: object.visible,
-                    parent: object.parent?.name
-                });
-            }
-        });
-
-    }
-    debugCameraDepth() {
-        if (!this.playerSprite) return;
-
-        this.camera.updateMatrixWorld(true);
-
-        const playerPosition = this.playerSprite.position.clone();
-        playerPosition.y += this.playerSprite.scale.y / 2;
-
-        const playerView = playerPosition.clone()
-            .applyMatrix4(this.camera.matrixWorldInverse);
-
-        console.log("PLAYER DEPTH:", -playerView.z);
-
-        this.scene.traverse((/** @type {{ isMesh: any; parent: any; getWorldPosition: (arg0: any) => any; }} */ object) => {
-            if (!object.isMesh) return;
-
-            const parent = object.parent;
-            const worldObject = parent?.userData?.worldObject;
-
-            if (!worldObject) return;
-
-            const position = object.getWorldPosition(
-                new THREE.Vector3()
-            );
-
-            const viewPosition = position.clone()
-                .applyMatrix4(this.camera.matrixWorldInverse);
-
-            console.log({
-                house: parent.name,
-                position: position.toArray(),
-                depth: -viewPosition.z,
-                playerDepth: -playerView.z,
-                closerThanPlayer: -viewPosition.z < -playerView.z
-            });
-        });
-    }
-    getWorldMeshes() {
-        /**
-         * @type {any[]}
-         */
-        const meshes = [];
-
-        this.scene.traverse((/** @type {{ isMesh: any; }} */ object) => {
-            if (object.isMesh) {
-                meshes.push(object);
-            }
-        });
-
-        return meshes;
-    }
-
 
     /**
      * Actualiza la iluminación según el ciclo día/noche.
@@ -1460,10 +1337,6 @@ export class ThreeWorldRenderer {
         }
 
         this.updateSun(hour);
-        if (this.playerShadow) {
-            this.playerShadow.material.opacity =
-                0.35 + 0.65 * THREE.MathUtils.clamp(this.sunLight.intensity / 2.5, 0, 1);
-        }
     }
 
     /**
@@ -1735,102 +1608,11 @@ export class ThreeWorldRenderer {
     enableShadows(root = this.scene) {
         root.traverse((/** @type {{ isMesh: any; userData: { _shadowSet: boolean; }; castShadow: boolean; receiveShadow: boolean; }} */ o) => {
             if (!o.isMesh || o === this.ground || o === this.playerSprite) return;
-            if (o === this.playerShadow || o.userData._shadowSet) return;
+            if (o.userData._shadowSet) return;
             o.castShadow = true;
             o.receiveShadow = true;
             o.userData._shadowSet = true;
         });
-    }
-
-    /** El personaje es un plano billboard, así que usa una sombra falsa en el suelo. */
-    _createPlayerShadow() {
-
-        const THREE = this.THREE;
-        const shadowCanvas = document.createElement("canvas");
-        shadowCanvas.width = shadowCanvas.height = 128;
-        const ctx = shadowCanvas.getContext("2d");
-        if (ctx == null) {
-            return
-        }
-        const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-        g.addColorStop(0, "rgba(0,0,0,0.55)");
-        g.addColorStop(0.6, "rgba(0,0,0,0.25)");
-        g.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, 128, 128);
-
-        this.playerShadow = new THREE.Mesh(
-            new THREE.PlaneGeometry(1.1, 1.1),
-            new THREE.MeshBasicMaterial({
-                map: new THREE.CanvasTexture(shadowCanvas),
-                transparent: true,
-                depthWrite: false,
-                toneMapped: false
-            })
-        );
-        this.playerShadow.rotation.x = -Math.PI / 2;
-        this.playerShadow.renderOrder = 1;
-        this.scene.add(this.playerShadow);
-    }
-
-
-
-    /**
-     * Textura vertical de estratos: labio de hierba arriba, tierra en el
-     * medio y roca oscura al fondo. Es tileable en horizontal.
-     */
-    _createEarthTexture() {
-        const THREE = this.THREE;
-        const W = 256;
-        const H = 512;
-        const c = document.createElement("canvas");
-        c.width = W;
-        c.height = H;
-        const ctx = c.getContext("2d");
-        if (ctx == null) return null;
-
-        // Degradado vertical: hierba -> tierra -> roca.
-        const grad = ctx.createLinearGradient(0, 0, 0, H);
-        grad.addColorStop(0.00, "#5f8a47");
-        grad.addColorStop(0.04, "#5f8a47");
-        grad.addColorStop(0.05, "#6b4f35");
-        grad.addColorStop(0.35, "#5a4130");
-        grad.addColorStop(0.70, "#3f3026");
-        grad.addColorStop(1.00, "#1f1813");
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, W, H);
-
-        // Estratos horizontales suaves.
-        for (let i = 0; i < 14; i++) {
-            const y = H * 0.08 + Math.random() * H * 0.9;
-            const th = 2 + Math.random() * 7;
-            ctx.fillStyle = Math.random() > 0.5
-                ? `rgba(0,0,0,${0.06 + Math.random() * 0.1})`
-                : `rgba(255,220,180,${0.03 + Math.random() * 0.05})`;
-            ctx.fillRect(0, y, W, th);
-        }
-
-        // Manchas y piedrecitas (con wrap horizontal para que no se note el corte).
-        for (let i = 0; i < 500; i++) {
-            const x = Math.random() * W;
-            const y = H * 0.06 + Math.random() * H * 0.94;
-            const r = 1 + Math.random() * 6;
-            ctx.fillStyle = Math.random() > 0.5
-                ? `rgba(20,12,8,${0.08 + Math.random() * 0.15})`
-                : `rgba(190,160,130,${0.05 + Math.random() * 0.1})`;
-            for (const ox of [-W, 0, W]) {
-                ctx.beginPath();
-                ctx.arc(x + ox, y, r, 0, Math.PI * 2);
-                ctx.fill();
-            }
-        }
-
-        const tex = new THREE.CanvasTexture(c);
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.ClampToEdgeWrapping;
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
-        return tex;
     }
 
     _createGroundTexture() {

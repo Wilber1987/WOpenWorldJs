@@ -310,8 +310,6 @@ export class GameEngine3D {
 
     pause() { this.stop(); }
 
-    resume() { this.start(); }
-
     /**
      * Activa/desactiva los controles del jugador (movimiento por teclado, cámara
      * y interacciones) SIN detener el loop de render ni las animaciones del mundo.
@@ -830,14 +828,6 @@ export class GameEngine3D {
      */
     getGameTime() {
         return this.TimeSystem.getTime();
-    }
-
-    /**
-     * Activa o desactiva el avance automático.
-     * @param {any} enabled
-     */
-    setTimeRunning(enabled) {
-        this.TimeSystem.enabled = Boolean(enabled);
     }
 
     /**

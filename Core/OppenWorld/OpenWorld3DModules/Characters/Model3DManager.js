@@ -727,24 +727,6 @@ export class Model3DManager {
         return Math.atan2(dx, dz) + offset;
     }
 
-    /**
-     * ¿El personaje tiene un modelo 3D utilizable?
-     * @param {any} character
-     */
-    hasModel(character) {
-        if (!character) return false;
-
-        if (typeof character.Is3DModel === "function") {
-            try {
-                return character.Is3DModel() === true;
-            } catch {
-                return false;
-            }
-        }
-
-        return this.normalizeConfig(character.model3d) != null;
-    }
-
     dispose() {
         for (const instance of [...this.instances]) {
             instance.dispose();
