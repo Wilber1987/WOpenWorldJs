@@ -413,6 +413,16 @@ class OpenWorldEngineView extends HTMLElement {
         }
     }
 
+    VnStartScene =(/** @type {string | null} */ sceneName)=> {
+        this.World3DEngine.active = false;
+        this.vnEngine.startScene(sceneName);
+    }
+
+    VnDisconnect = ()=> {
+        this.World3DEngine.active = true;
+        this.vnEngine.Disconnect();
+    }
+
 
     SetTimeClass = () => {
         const hour = this.vnEngine.TimeSystem.getCurrentTime().hour;

@@ -60,7 +60,7 @@ const npc1 = new CharacterModel({
     MapData: [
         {
             name: "Ciudad1", posX: 24, posY: 14, action: () => {
-                oppenWorldEngine.vnEngine.startScene("npc1Chat");
+                oppenWorldEngine.VnStartScene("npc1Chat");
             }
         }
     ]
@@ -68,7 +68,7 @@ const npc1 = new CharacterModel({
 
 DanaCharacter.MapData.push({
     name: "Ciudad1", posX: 27, posY: 14, action: () => {
-        oppenWorldEngine.vnEngine.startScene("danaJoinHistory");
+        oppenWorldEngine.VnStartScene("danaJoinHistory");
     }
 })
 
