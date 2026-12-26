@@ -96,6 +96,9 @@ export class ThreeWorldRenderer {
 
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        //this.renderer.shadowMap.type = THREE.PCFShadowMap;
+        //this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        //this.renderer.toneMapping = THREE.NeutralToneMapping;
         // Tone mapping configurable desde el motor.
         this._setToneMapping(this.lightingConfig.toneMapping);
         this.scene.environmentIntensity = this.lightingConfig.environmentIntensity;
@@ -226,7 +229,7 @@ export class ThreeWorldRenderer {
         // Ilumina los objetos cercanos que utilizan materiales
         // compatibles con iluminación.
         this.characterAreaLight = new THREE.PointLight(
-            this.lightingConfig.characterColor ?? 0xffffff, 0, 7, 2
+            0xffffff, 0, 7, 2
         );
 
         this.characterAreaLight.position.set(0, 2.5, 0);
@@ -330,7 +333,6 @@ export class ThreeWorldRenderer {
         this.renderer.toneMappingExposure = this.lightingConfig.exposure;
         this.scene.environmentIntensity = this.lightingConfig.environmentIntensity;
         this.fillLight.color.set(this.lightingConfig.fillColor ?? 0xc4dcff);
-        this.characterAreaLight.color.set(this.lightingConfig.characterColor ?? 0xffffff);
         this.updateTimeLighting(this.currentHour ?? 12);
     }
 
