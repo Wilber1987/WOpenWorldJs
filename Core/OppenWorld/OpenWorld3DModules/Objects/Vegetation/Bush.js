@@ -1,4 +1,11 @@
 import { WorldObject } from "../WorldObjectModels.js";
+import {
+    seededRng,
+    createLeafGeometry,
+    createFoliageMaterial,
+    releaseFoliageMaterial,
+    noRaycast
+} from "./VegetationShared.js";
 
 /**
  * Opciones de configuración para Bush.
@@ -8,7 +15,7 @@ import { WorldObject } from "../WorldObjectModels.js";
  * @property {number}  [radius=0]                   - Radio de la copa (0 = automático: height * 0.65).
  * @property {"round"|"cone"|"box"} [shape="round"] - Forma del arbusto (topiario).
  * @property {number}  [leafCount=0]                - Nº de hojas (0 = según quality).
- * @property {number}  [leafSize=0.16]              - Tamaño de cada hoja.
+ * @property {number}  [leafSize=0.14]              - Tamaño de cada hoja.
  * @property {"low"|"medium"|"high"} [quality="high"] - Preset de resolución.
  * @property {number}  [leafColor=0x3f7a33]         - Color base del follaje.
  * @property {number}  [colorVariation=0.18]        - Variación de tono entre hojas.
@@ -23,25 +30,27 @@ import { WorldObject } from "../WorldObjectModels.js";
  */
 
 const BUSH_QUALITY = {
-    low:    { leaves: 260 },
-    medium: { leaves: 520 },
-    high:   { leaves: 900 }
+    low:    { leaves: 420,  layers: 2 },
+    medium: { leaves: 950,  layers: 3 },
+    high:   { leaves: 1800, layers: 4 }
 };
 
 export class Bush extends WorldObject {
     constructor(x, y, options = {}) {
-        //_bbox mínima: la colisión real la calcula occupies() de forma circular
+        // _bbox mínima: la colisión real la calcula occupies() de forma circular
         super(x, y, 1, 1, options);
 
         this.name = options.name ?? "Bush";
 
         this.height = options.height ?? 1.1;
-        this.radius = options.radius ?? this.height * 0.65;
+        this.radius = options.radius || this.height * 0.65;
         this.shape = options.shape ?? "round";
 
         this.quality = options.quality ?? "high";
-        this.leafCount = options.leafCount || BUSH_QUALITY[this.quality].leaves;
-        this.leafSize = options.leafSize ?? 0.16;
+        const preset = BUSH_QUALITY[this.quality];
+        this.leafCount = options.leafCount || preset.leaves;
+        this.layers = preset.layers;
+        this.leafSize = options.leafSize ?? 0.14;
 
         this.colors = {
             leaf: options.leafColor ?? 0x3f7a33,
@@ -61,6 +70,9 @@ export class Bush extends WorldObject {
 
         this.seed = options.seed ?? Math.floor(Math.random() * 1e9);
         this._phase = (this.seed % 1000) / 1000 * Math.PI * 2;
+
+        this._canopy = null;
+        this._foliageMat = null;
     }
 
     // --------------------------------------------------
@@ -81,42 +93,31 @@ export class Bush extends WorldObject {
         return dx * dx + dy * dy <= this.collisionRadius * this.collisionRadius;
     }
 
-    // RNG con semilla (mulberry32)
     _rng() {
-        let a = this.seed >>> 0;
-        return () => {
-            a |= 0; a = (a + 0x6D2B79F5) | 0;
-            let t = Math.imul(a ^ (a >>> 15), 1 | a);
-            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        };
+        return seededRng(this.seed);
     }
 
     // --------------------------------------------------
-    // GEOMETRÍAS
+    // Muestreo de puntos según la forma del arbusto
     // --------------------------------------------------
-    _leafGeometry(THREE, size) {
-        const shape = new THREE.Shape();
-        shape.moveTo(0, 0);
-        shape.bezierCurveTo(size * 0.55, size * 0.3, size * 0.5, size * 1.0, 0, size * 1.5);
-        shape.bezierCurveTo(-size * 0.5, size * 1.0, -size * 0.55, size * 0.3, 0, 0);
-        const geo = new THREE.ShapeGeometry(shape, 5);
-        geo.translate(0, -size * 0.75, 0);
-        return geo;
-    }
-
-    // Muestrea un punto sobre la superficie según la forma del arbusto
-    _samplePoint(rnd, R, H) {
+    /**
+     * Devuelve un punto sobre la superficie del arbusto.
+     * @param {Function} rnd
+     * @param {number} R - Radio.
+     * @param {number} H - Altura.
+     * @param {number} [shell=0] - 0 = superficie, >0 = hacia el interior (relleno).
+     */
+    _samplePoint(rnd, R, H, shell = 0) {
         if (this.shape === "cone") {
             const t = Math.pow(rnd(), 0.65);              // más denso en la base
             const y = 0.08 + t * (H - 0.08);
-            const ringR = R * (1 - t * 0.88) * (0.85 + rnd() * 0.3);
+            const ringR = R * (1 - t * 0.88) * (0.85 + rnd() * 0.3) * (1 - shell * 0.5);
             const a = rnd() * Math.PI * 2;
             return [Math.cos(a) * ringR, y, Math.sin(a) * ringR];
         }
 
         if (this.shape === "box") {
-            const hw = R * 0.85;
+            const hw = R * 0.85 * (1 - shell * 0.4);
             const y0 = 0.10, y1 = H;
             const face = Math.floor(rnd() * 5);          // 4 laterales + topo
             if (face === 4) {
@@ -130,16 +131,66 @@ export class Bush extends WorldObject {
             return [u, y, -hw];
         }
 
-        // "round": cascarón elipsoidal
+        // "round": cascarón elipsoidal (con opción de relleno interior)
         const theta = rnd() * Math.PI * 2;
         const phi = Math.acos(2 * rnd() - 1);
-        const r = R * (0.72 + rnd() * 0.33);
+        const r = R * (0.72 + rnd() * 0.33) * (1 - shell * 0.45);
         const y = Math.max(H * 0.52 + r * Math.cos(phi) * 0.88, 0.08);
         return [
             r * Math.sin(phi) * Math.cos(theta),
             y,
             r * Math.sin(phi) * Math.sin(theta)
         ];
+    }
+
+    // --------------------------------------------------
+    // TALLOS (forma redonda: varios tallos leñosos)
+    // --------------------------------------------------
+    _buildStems(THREE, rnd, stemMat) {
+        const group = new THREE.Group();
+        const H = this.height;
+
+        if (this.shape === "round") {
+            const stemCount = 4 + Math.floor(rnd() * 4);
+            const up = new THREE.Vector3(0, 1, 0);
+
+            for (let i = 0; i < stemCount; i++) {
+                const a = (i / stemCount) * Math.PI * 2 + rnd() * 0.8;
+                const len = H * (0.4 + rnd() * 0.3);
+                const tilt = 0.22 + rnd() * 0.35;
+
+                const dir = new THREE.Vector3(
+                    Math.cos(a) * tilt, 1, Math.sin(a) * tilt
+                ).normalize();
+
+                // Tallo curvado con CatmullRom para aspecto orgánico
+                const curve = new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(Math.cos(a) * 0.04, 0, Math.sin(a) * 0.04),
+                    new THREE.Vector3(
+                        Math.cos(a) * len * 0.25, len * 0.5, Math.sin(a) * len * 0.25
+                    ),
+                    new THREE.Vector3(
+                        dir.x * len, dir.y * len, dir.z * len
+                    )
+                ]);
+
+                const geo = new THREE.TubeGeometry(curve, 6, 0.028, 5, false);
+                const stem = new THREE.Mesh(geo, stemMat);
+                stem.castShadow = true;
+                group.add(stem);
+            }
+        } else {
+            // Base leñosa discreta para topiarios
+            const base = new THREE.Mesh(
+                new THREE.CylinderGeometry(this.radius * 0.16, this.radius * 0.26, 0.14, 8),
+                stemMat
+            );
+            base.position.y = 0.07;
+            base.castShadow = true;
+            group.add(base);
+        }
+
+        return group;
     }
 
     // --------------------------------------------------
@@ -155,129 +206,193 @@ export class Bush extends WorldObject {
         const H = this.height;
         const R = this.radius;
 
-        const leafMat = new THREE.MeshStandardMaterial({
-            color: 0xffffff,
-            side: THREE.DoubleSide,
-            roughness: 0.85,
+        // ---- Materiales ----
+        const stemMat = new THREE.MeshStandardMaterial({
+            color: this.colors.stem,
+            roughness: 0.95,
             metalness: 0.0
         });
 
-        const stemMat = new THREE.MeshStandardMaterial({
-            color: this.colors.stem,
-            roughness: 0.95
+        this._foliageMat = createFoliageMaterial(THREE, {
+            windStrength: 0.22 * this.swayIntensity,
+            swaySpeed: 1.6,
+            gustScale: 0.5,
+            flexHeight: Math.max(H, 0.3),
+            leafLength: this.leafSize
         });
 
-        // =============== TALLOS (solo forma redonda) ===============
-        if (this.shape === "round") {
-            const stemCount = 3 + Math.floor(rnd() * 3);
-            const up = new THREE.Vector3(0, 1, 0);
-            for (let i = 0; i < stemCount; i++) {
-                const a = (i / stemCount) * Math.PI * 2 + rnd() * 0.8;
-                const len = H * (0.35 + rnd() * 0.25);
-                const tilt = 0.25 + rnd() * 0.3;
+        // ---- Tallos ----
+        group.add(this._buildStems(THREE, rnd, stemMat));
 
-                const dir = new THREE.Vector3(
-                    Math.cos(a) * tilt, 1, Math.sin(a) * tilt
-                ).normalize();
-
-                const geo = new THREE.CylinderGeometry(0.015, 0.035, len, 6, 1, true);
-                geo.translate(0, len / 2, 0);
-                const stem = new THREE.Mesh(geo, stemMat);
-                stem.position.set(Math.cos(a) * 0.05, 0, Math.sin(a) * 0.05);
-                stem.quaternion.setFromUnitVectors(up, dir);
-                stem.castShadow = true;
-                group.add(stem);
-            }
-        } else {
-            // Base leñosa discreta para topiarios
-            const base = new THREE.Mesh(
-                new THREE.CylinderGeometry(R * 0.18, R * 0.26, 0.12, 8),
-                stemMat
-            );
-            base.position.y = 0.06;
-            base.castShadow = true;
-            group.add(base);
-        }
-
-        // =============== HOJAS INSTANCIADAS ===============
+        // ---- Follaje por capas ----
         // Pivote de balanceo en la base (un arbusto se mece desde el suelo)
         const canopy = new THREE.Group();
         canopy.position.set(0, 0.05, 0);
         group.add(canopy);
         this._canopy = canopy;
 
-        const leafGeo = this._leafGeometry(THREE, this.leafSize);
-        const leaves = new THREE.InstancedMesh(leafGeo, leafMat, this.leafCount);
-        leaves.castShadow = true;
-        leaves.receiveShadow = true;
-
+        const leafGeo = createLeafGeometry(THREE, this.leafSize, 0.66, this.quality);
         const dummy = new THREE.Object3D();
         const baseColor = new THREE.Color(this.colors.leaf);
         const tmpColor = new THREE.Color();
+        const leafUp = new THREE.Vector3(0, 1, 0);
+        const outDir = new THREE.Vector3();
+        const center = new THREE.Vector3(0, H * 0.5, 0);
 
-        for (let i = 0; i < this.leafCount; i++) {
-            const [px, py, pz] = this._samplePoint(rnd, R, H);
+        // Repartimos las hojas entre capas: superficie densa + relleno interior
+        const surfaceCount = Math.floor(this.leafCount * 0.72);
+        const fillCount = this.leafCount - surfaceCount;
+
+        const leaves = new THREE.InstancedMesh(leafGeo, this._foliageMat, this.leafCount);
+        leaves.castShadow = true;
+        leaves.receiveShadow = true;
+        noRaycast(leaves);
+
+        let idx = 0;
+
+        // Capa superficial (72% de las hojas)
+        for (let i = 0; i < surfaceCount; i++) {
+            const [px, py, pz] = this._samplePoint(rnd, R, H, 0);
 
             dummy.position.set(px, py - 0.05, pz);
-            dummy.rotation.set(
-                rnd() * Math.PI * 2,
-                rnd() * Math.PI * 2,
-                rnd() * Math.PI * 2
-            );
-            dummy.scale.setScalar(0.75 + rnd() * 0.55);
+
+            // La hoja sale hacia fuera pero su punta cae por gravedad.
+            outDir.set(px, py, pz).sub(center);
+            if (outDir.lengthSq() < 1e-6) outDir.set(0, 1, 0);
+            else outDir.normalize();
+            const droop = 0.35 + rnd() * 0.6;
+            outDir.y -= droop;
+            outDir.normalize();
+            dummy.quaternion.setFromUnitVectors(leafUp, outDir);
+            dummy.rotateX((rnd() - 0.5) * 0.35);
+            dummy.rotateY((rnd() - 0.5) * Math.PI * 2);
+            const leafScale = 0.8 + rnd() * 0.6;
+            dummy.scale.set(leafScale * (0.9 + rnd() * 0.2), leafScale, leafScale);
             dummy.updateMatrix();
-            leaves.setMatrixAt(i, dummy.matrix);
+            leaves.setMatrixAt(idx, dummy.matrix);
+
+            // AO sutil: las hojas más externas son más claras
+            const dist = Math.sqrt(px * px + (py - H * 0.5) ** 2 + pz * pz) / R;
+            tmpColor.copy(baseColor).offsetHSL(
+                (rnd() - 0.5) * 0.05,
+                (rnd() - 0.5) * this.colorVariation,
+                (rnd() - 0.5) * this.colorVariation * 1.4 + (dist - 0.8) * 0.08
+            );
+            leaves.setColorAt(idx, tmpColor);
+            idx++;
+        }
+
+        // Relleno interior (28%): hojas más oscuras que asoman entre la superficie
+        for (let i = 0; i < fillCount; i++) {
+            const [px, py, pz] = this._samplePoint(rnd, R, H, 0.5 + rnd() * 0.5);
+
+            dummy.position.set(px, py - 0.05, pz);
+            outDir.set(px, py - H * 0.5, pz);
+            if (outDir.lengthSq() < 1e-6) outDir.set(0, 1, 0);
+            else outDir.normalize();
+            outDir.y -= 0.25 + rnd() * 0.45;
+            outDir.normalize();
+            dummy.quaternion.setFromUnitVectors(leafUp, outDir);
+            dummy.rotateX((rnd() - 0.5) * 0.35);
+            dummy.rotateY((rnd() - 0.5) * Math.PI * 2);
+            const leafScale = 0.6 + rnd() * 0.5;
+            dummy.scale.set(leafScale * (0.9 + rnd() * 0.2), leafScale, leafScale);
+            dummy.updateMatrix();
+            leaves.setMatrixAt(idx, dummy.matrix);
 
             tmpColor.copy(baseColor).offsetHSL(
-                (rnd() - 0.5) * 0.06,
-                (rnd() - 0.5) * this.colorVariation,
-                (rnd() - 0.5) * this.colorVariation * 1.5
+                (rnd() - 0.5) * 0.04,
+                -0.05,
+                -0.12 - rnd() * 0.1          // interior más oscuro (sombra)
             );
-            leaves.setColorAt(i, tmpColor);
+            leaves.setColorAt(idx, tmpColor);
+            idx++;
         }
 
         leaves.instanceMatrix.needsUpdate = true;
         if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true;
         canopy.add(leaves);
 
-        // =============== FLORES OPCIONALES ===============
+        // ---- FLORES OPCIONALES ----
         if (this.colors.flower) {
-            const flowerGeo = new THREE.IcosahedronGeometry(this.leafSize * 0.35, 0);
+            // Flor compuesta: centro + pétalos instanciados (mejor que icosaedros)
+            const petalGeo = new THREE.SphereGeometry(this.leafSize * 0.28, 6, 4);
+            petalGeo.scale(1, 0.35, 1.6);   // pétalo alargado
+
             const flowerMat = new THREE.MeshStandardMaterial({
                 color: 0xffffff,
-                roughness: 0.6,
+                roughness: 0.55,
+                metalness: 0.0,
                 emissive: this.colors.flower,
-                emissiveIntensity: 0.12
+                emissiveIntensity: 0.08
             });
-            const flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, this.flowerCount);
-            flowers.castShadow = true;
+
+            const petalsPerFlower = 5;
+            const totalPetals = this.flowerCount * petalsPerFlower;
+            const petals = new THREE.InstancedMesh(petalGeo, flowerMat, totalPetals);
+            petals.castShadow = true;
+            noRaycast(petals);
+
+            const centerGeo = new THREE.SphereGeometry(this.leafSize * 0.16, 6, 4);
+            const centerMat = new THREE.MeshStandardMaterial({
+                color: 0xf5d76e,
+                roughness: 0.6,
+                emissive: 0x604010,
+                emissiveIntensity: 0.15
+            });
+            const centers = new THREE.InstancedMesh(centerGeo, centerMat, this.flowerCount);
+            noRaycast(centers);
 
             const flowerBase = new THREE.Color(this.colors.flower);
+            let pIdx = 0;
 
-            for (let i = 0; i < this.flowerCount; i++) {
+            for (let f = 0; f < this.flowerCount; f++) {
                 // Ligeramente por fuera del follaje para que sean visibles
-                const [px, py, pz] = this._samplePoint(rnd, R, H);
-                const push = 1.06;
-                dummy.position.set(px * push, py - 0.05 + 0.02, pz * push);
-                dummy.rotation.set(rnd() * Math.PI, rnd() * Math.PI, 0);
-                dummy.scale.setScalar(0.8 + rnd() * 0.6);
-                dummy.updateMatrix();
-                flowers.setMatrixAt(i, dummy.matrix);
+                const [px, py, pz] = this._samplePoint(rnd, R, H, 0);
+                const push = 1.08;
+                const fx = px * push, fy = py - 0.03, fz = pz * push;
 
-                tmpColor.copy(flowerBase).offsetHSL(
-                    (rnd() - 0.5) * 0.04,
-                    (rnd() - 0.5) * 0.15,
-                    (rnd() - 0.5) * 0.2
-                );
-                flowers.setColorAt(i, tmpColor);
+                // Centro de la flor
+                dummy.position.set(fx, fy, fz);
+                dummy.rotation.set(rnd() * Math.PI, rnd() * Math.PI, 0);
+                dummy.scale.setScalar(0.8 + rnd() * 0.5);
+                dummy.updateMatrix();
+                centers.setMatrixAt(f, dummy.matrix);
+
+                // Pétalos alrededor del centro
+                const flowerScale = 0.8 + rnd() * 0.5;
+                const tilt = rnd() * Math.PI;
+                for (let p = 0; p < petalsPerFlower; p++) {
+                    const a = (p / petalsPerFlower) * Math.PI * 2 + tilt;
+                    const pr = this.leafSize * 0.3 * flowerScale;
+
+                    dummy.position.set(
+                        fx + Math.cos(a) * pr,
+                        fy + 0.01,
+                        fz + Math.sin(a) * pr
+                    );
+                    dummy.rotation.set(0, -a, 0.25);   // pétalo inclinado hacia fuera
+                    dummy.scale.setScalar(flowerScale);
+                    dummy.updateMatrix();
+                    petals.setMatrixAt(pIdx, dummy.matrix);
+
+                    tmpColor.copy(flowerBase).offsetHSL(
+                        (rnd() - 0.5) * 0.04,
+                        (rnd() - 0.5) * 0.12,
+                        (rnd() - 0.5) * 0.16
+                    );
+                    petals.setColorAt(pIdx, tmpColor);
+                    pIdx++;
+                }
             }
 
-            flowers.instanceMatrix.needsUpdate = true;
-            if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true;
-            canopy.add(flowers);
+            petals.instanceMatrix.needsUpdate = true;
+            if (petals.instanceColor) petals.instanceColor.needsUpdate = true;
+            centers.instanceMatrix.needsUpdate = true;
+            canopy.add(petals, centers);
         }
 
-        // =============== POSICIÓN FINAL ===============
+        // ---- POSICIÓN FINAL ----
         // Centrado en su tile, coherente con occupies()
         group.position.set(this.x + 0.5, 0, this.y + 0.5);
         group.rotation.y = this.rotation ?? rnd() * Math.PI * 2;
@@ -290,14 +405,16 @@ export class Bush extends WorldObject {
     }
 
     // --------------------------------------------------
-    // BALANCEO (pivote en la base)
+    // UPDATE: proximidad/interacción + balanceo de respaldo
     // --------------------------------------------------
     update(engine, delta = 0.016) {
+        super.update(engine, delta);
+
         if (!this.visual || !this.sway || !this._canopy) return;
         const t = performance.now() / 1000 + this._phase;
         const k = this.swayIntensity;
-        this._canopy.rotation.z = Math.sin(t * 1.3) * 0.015 * k;
-        this._canopy.rotation.x = Math.cos(t * 1.1) * 0.011 * k;
+        this._canopy.rotation.z = Math.sin(t * 1.3) * 0.012 * k;
+        this._canopy.rotation.x = Math.cos(t * 1.1) * 0.009 * k;
     }
 
     // --------------------------------------------------
@@ -311,10 +428,18 @@ export class Bush extends WorldObject {
                     child.geometry.dispose();
                     const mats = Array.isArray(child.material)
                         ? child.material : [child.material];
-                    mats.forEach(m => { m.map?.dispose(); m.dispose(); });
+                    mats.forEach(m => {
+                        // Las texturas compartidas NO se descartan aquí
+                        if (m !== this._foliageMat) m.dispose?.();
+                    });
                 }
             });
             this.visual = null;
+        }
+        if (this._foliageMat) {
+            releaseFoliageMaterial(this._foliageMat);
+            this._foliageMat.dispose();
+            this._foliageMat = null;
         }
         this._canopy = null;
         this.rendered = false;

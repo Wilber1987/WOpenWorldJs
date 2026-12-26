@@ -10,6 +10,9 @@ import { AssetPreloader } from "./Characters/AssetPreloader.js";
 import { MinimapManager } from "./Modules/MinimapManager.js";
 import { FloatingMessageManager } from "./Modules/FloatingMessageManager.js";
 import { BattleSystem3D } from "./Modules/BattleSystem3D.js";
+import { updateVegetationWind } from "./Objects/Vegetation/VegetationShared.js";
+
+
 
 /**
  * Motor de mundo 3D mínimo. Mantiene las coordenadas lógicas X/Y de GameMap;
@@ -42,6 +45,7 @@ export class GameEngine3D {
     * interactionKey? : string,
     * onInteractionHint?: any
     * maxFps? : number,
+    * lighting?: object,
      * }} [options]
      */
     constructor(view, options = {}) {
@@ -61,7 +65,8 @@ export class GameEngine3D {
         this.rafId = 0;
         this.disposed = false;
         this.renderer = new ThreeWorldRenderer(this.canvas, {
-            cameraHeight: options.cameraHeight ?? 16
+            cameraHeight: options.cameraHeight ?? 16,
+            lighting: options.lighting
         });
         // BattleSystem3D necesita THREE desde su constructor.
         this.THREE = THREE;
@@ -174,6 +179,16 @@ export class GameEngine3D {
 
         this.maxFps = options.maxFps ?? 60;
         this._nextFrameAt = 0;
+    }
+
+    /** Configura la iluminación del mundo sin reiniciar el motor. */
+    setLightingConfig(config) {
+        this.renderer.setLightingConfig(config);
+    }
+
+    /** Obtiene la configuración de iluminación activa. */
+    getLightingConfig() {
+        return this.renderer.getLightingConfig();
     }
 
     /**
@@ -453,8 +468,9 @@ export class GameEngine3D {
 
     /**
      * @param {number} dt
+     * @param {number} timestamp Milisegundos del frame (requestAnimationFrame).
      */
-    _update(dt) {
+    _update(dt, timestamp = 0) {
         const player = this.SelectedCharacter;
         this.renderer.sunRays.visible = false;
 
@@ -583,8 +599,11 @@ export class GameEngine3D {
             this.characters.updateIndicators(dt);
             this._updateInteractions(dt);
         }
-    }
 
+        // Viento de la vegetación (Tree/Bush/GrassPatch): se actualiza
+        // una sola vez por frame para todos los shaders registrados.
+        updateVegetationWind(timestamp / 1000);
+    }
 
     /**
      * @param {number} x
@@ -865,7 +884,7 @@ export class GameEngine3D {
         } else {
             this.TimeSystem.update(dt);
             this._updateVisualTime(dt);
-            if (this.currentMap && this.SelectedCharacter) this._update(dt);
+            if (this.currentMap && this.SelectedCharacter) this._update(dt, timestamp);
             this.renderer.render();
             if (this.minimap) this.minimap.draw();
             if (this.floatingMessages) this.floatingMessages.draw();

@@ -23,6 +23,7 @@ class OpenWorldEngineView extends HTMLElement {
         * @property {boolean} [isFullPerspective]
         * @property {GameMenu} [GameMenu]
         * @property {HTMLElement} screenView
+        * @property {object} [lighting] { preset: "warm" } | { preset: "realistic" }
     **/
     /**
     * @param {ComponentsConfig} Config 
@@ -90,6 +91,7 @@ class OpenWorldEngineView extends HTMLElement {
         this.World3DEngine = new GameEngine3D(this, {
             canvas: this.Canvas,
             battleCanvas: this.BattleCanvas,
+            lighting: Config?.lighting ?? { preset: "warm" },
             //maneja la altura del personaje
             playerWidth: 1,
             playerHeight: 1.8,

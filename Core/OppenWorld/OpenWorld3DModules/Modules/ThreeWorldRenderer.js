@@ -5,7 +5,8 @@ import { TextureManager } from "../Characters/TextureManager.js";
 import { Model3DManager } from "../Characters/Model3DManager.js";
 import { CharacterModel } from "../../../Common/CharacterModel.js";
 import { GameMap } from "../../OpenWordModules/Models.js";
-import { RoomEnvironment } from "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/environments/RoomEnvironment.js";
+import { Sky } from "three/addons/objects/Sky.js";
+import { resolveLightingConfig } from "./LightingConfig.js";
 
 
 
@@ -23,7 +24,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 export class ThreeWorldRenderer {
     /**
      * @param {HTMLCanvasElement} canvas
-     * @param {{ cameraHeight?: number; background?: any; cameraPitchDegrees?: any; cameraDistance?: any; cameraFov?: any; minCameraZoom?: any; maxCameraZoom?: any; cameraZoom?: any; }} options
+     * @param {{ cameraHeight?: number; background?: any; cameraPitchDegrees?: any; cameraDistance?: any; cameraFov?: any; minCameraZoom?: any; maxCameraZoom?: any; cameraZoom?: any; lighting?: object }} options
      */
     constructor(canvas, options) {
         this.THREE = THREE
@@ -42,6 +43,7 @@ export class ThreeWorldRenderer {
         this.groundFollowSpeed = 18;
         this.canvas = canvas;
         this.options = options;
+        this.lightingConfig = resolveLightingConfig(options.lighting);
         this.objectVisuals = new Map();
         this.scene = new THREE.Scene();
         this.scene.background = new THREE.Color(options.background ?? "#87a9bd");
@@ -62,8 +64,27 @@ export class ThreeWorldRenderer {
             depth: true,
             powerPreference: "high-performance"
         });
+        // Entorno exterior generado con el cielo físico de Three.js. Esto da
+        // reflejos y luz indirecta coherentes con el sol, en vez del ambiente
+        // de una habitación que antes iluminaba el mundo abierto.
         const pmrem = new THREE.PMREMGenerator(this.renderer);
-        this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        const skyEnvironment = new THREE.Scene();
+        const environmentSky = new Sky();
+        environmentSky.scale.setScalar(100);
+        environmentSky.material.uniforms.turbidity.value = 6;
+        environmentSky.material.uniforms.rayleigh.value = 2.2;
+        environmentSky.material.uniforms.mieCoefficient.value = 0.005;
+        environmentSky.material.uniforms.mieDirectionalG.value = 0.8;
+        environmentSky.material.uniforms.sunPosition.value
+            .set(0.4, 0.8, 0.45).normalize();
+        skyEnvironment.add(environmentSky);
+        this.scene.environment = pmrem.fromScene(
+            skyEnvironment, 0.04, 0.1, 1000
+        ).texture;
+        skyEnvironment.remove(environmentSky);
+        environmentSky.geometry.dispose();
+        environmentSky.material.dispose();
+        pmrem.dispose();
 
 
 
@@ -75,22 +96,26 @@ export class ThreeWorldRenderer {
 
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-        //this.renderer.shadowMap.type = THREE.PCFShadowMap;
-        //this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMapping = THREE.NeutralToneMapping;
-        this.scene.environmentIntensity = 0.4;
-        this.renderer.toneMappingExposure = 0.9;
+        // Tone mapping configurable desde el motor.
+        this._setToneMapping(this.lightingConfig.toneMapping);
+        this.scene.environmentIntensity = this.lightingConfig.environmentIntensity;
+        this.renderer.toneMappingExposure = this.lightingConfig.exposure;
 
-        // Luces con un poco más de separación entre sombra y luz directa
+        // Luz diurna con sombra directa y relleno configurable.
         this.ambientLight = new THREE.HemisphereLight(
-            0xfff6ea,
-            0x4a5540,
-            1.15
+            this.lightingConfig.ambientColor ?? 0xfff6ea,
+            this.lightingConfig.groundColor ?? 0x4a5540,
+            this.lightingConfig.ambientIntensity
         );
         this.sunLight = new THREE.DirectionalLight(
-            0xfff1d6,
-            2.6
+            this.lightingConfig.sunColor ?? 0xfff1d6,
+            this.lightingConfig.sunIntensity
         );
+        this.fillLight = new THREE.DirectionalLight(
+            this.lightingConfig.fillColor ?? 0xc4dcff,
+            this.lightingConfig.fillIntensity
+        );
+        this.fillLight.castShadow = false;
 
         //  this.ambientLight = new THREE.HemisphereLight(
         //     0xffffff,
@@ -181,54 +206,19 @@ export class ThreeWorldRenderer {
 
         this._sunDir = new THREE.Vector3(0, 1, 0);
         this._setupSunShadows();
-        this.scene.fog = new THREE.Fog(0x87a9bd, 35, 140);
+        this.scene.fog = new THREE.Fog(0x87a9bd, 60, 220);
 
         this.sunLight.position.set(10, 20, 8);
 
         this.scene.add(
             this.ambientLight,
-            this.sunLight
+            this.sunLight,
+            this.fillLight,
+            this.fillLight.target
         );
 
-        this.lightingKeys = [
-            {
-                hour: 8, ambient: 1.15, sun: 2.6,
-                ambientColor: "#cfe4ff", groundColor: "#8fa860",
-                sunColor: "#ffe6bf", skyColor: "#8cc8f0", skyMix: 0
-            },
-            {
-                hour: 12, ambient: 1.15, sun: 3.0,
-                ambientColor: "#d6e8ff", groundColor: "#9bb668",
-                sunColor: "#fff6e0", skyColor: "#6dbcf5", skyMix: 0
-            },
-            {
-                hour: 15, ambient: 1.05, sun: 2.8,
-                ambientColor: "#d6e4f5", groundColor: "#92a862",
-                sunColor: "#ffeac2", skyColor: "#78b8e8", skyMix: 0.05
-            },
-            {
-                hour: 17, ambient: 0.85, sun: 1.9,
-                ambientColor: "#f2c9b0", groundColor: "#7d6a4a",
-                sunColor: "#ffab6b", skyColor: "#e0a27a", skyMix: 0.45
-            }, {
-                hour: 19, ambient: 0.35, sun: 0.05, ambientColor: "#596b91", groundColor: "#202c48", sunColor: "#7186c2", skyColor: "#17233e", skyMix: 1
-            },
-            {
-                hour: 21, ambient: 0.22, sun: 0, ambientColor: "#34415e", groundColor: "#141e34", sunColor: "#465a86", skyColor: "#0b1428", skyMix: 1
-            },
-            {
-                hour: 24, ambient: 0.18, sun: 0, ambientColor: "#24304b", groundColor: "#10182b", sunColor: "#34466c", skyColor: "#07101f", skyMix: 1
-            }
-        ];
-
-
-        // Convertir los colores a THREE.Color una sola vez
-        for (const key of this.lightingKeys) {
-            key.ambientColor = new THREE.Color(key.ambientColor);
-            key.groundColor = new THREE.Color(key.groundColor);
-            key.sunColor = new THREE.Color(key.sunColor);
-            key.skyColor = new THREE.Color(key.skyColor);
-        }
+        this._setLightingKeys(this.lightingConfig.keys);
+        this.currentHour = 12;
 
         this._tempSkyColor = new THREE.Color();
 
@@ -236,7 +226,7 @@ export class ThreeWorldRenderer {
         // Ilumina los objetos cercanos que utilizan materiales
         // compatibles con iluminación.
         this.characterAreaLight = new THREE.PointLight(
-            0xffffff, 0, 7, 2
+            this.lightingConfig.characterColor ?? 0xffffff, 0, 7, 2
         );
 
         this.characterAreaLight.position.set(0, 2.5, 0);
@@ -289,25 +279,67 @@ export class ThreeWorldRenderer {
         this.composer.setPixelRatio(dpr);
         this.composer.setSize(window.innerWidth, window.innerHeight);
 
-        // 2. Configurar el Bloom
-        const bloomPassOld = new UnrealBloomPass(
-            new THREE.Vector2(window.innerWidth, window.innerHeight),
-            0.8,  // strength (intensidad del halo)
-            0.4,  // radius (qué tanto se expande el brillo)
-            1.0   // threshold (umbral: 1.0 = solo brilla lo que tenga emisión > 1)
-        );
-        this.bloomPass = new UnrealBloomPass(
-            new THREE.Vector2(window.innerWidth, window.innerHeight),
-            0.3,  // strength: más contenido para no lavar ni inflar brillos
-            0.35, // radius
-            1.05  // threshold
-        );
-        this.composer.addPass(this.bloomPass);
+        // 2. Bloom DESACTIVADO: en pruebas en vivo (WebGL de software) el
+        //    UnrealBloomPass producía fotogramas negros en toda la cadena del
+        //    composer. La calidad se mantiene con tone mapping ACES + sombras
+        //    + niebla. Si se quiere reactivar en hardware real, volver a crear
+        //    el pass y añadirlo entre RenderPass y OutputPass.
+        this.bloomPass = null;
 
         // 3. OutputPass (mantiene los colores y el tone mapping correctos)
         const outputPass = new OutputPass();
         this.composer.addPass(outputPass);
         this.resize();
+    }
+
+    /** Aplica el tono de imagen configurado, conservando ACES como fallback. */
+    _setToneMapping(name = "aces") {
+        const THREE = this.THREE;
+        const modes = {
+            aces: THREE.ACESFilmicToneMapping,
+            neutral: THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping,
+            linear: THREE.LinearToneMapping,
+            reinhard: THREE.ReinhardToneMapping
+        };
+        this.renderer.toneMapping = modes[name] ?? THREE.ACESFilmicToneMapping;
+    }
+
+    /** Convierte los perfiles de hora a colores de Three.js. */
+    _setLightingKeys(keys) {
+        this.lightingKeys = keys.map((key) => ({
+            ...key,
+            ambientColor: new THREE.Color(key.ambientColor),
+            groundColor: new THREE.Color(key.groundColor),
+            sunColor: new THREE.Color(key.sunColor),
+            skyColor: new THREE.Color(key.skyColor)
+        }));
+    }
+
+    /**
+     * Cambia la iluminación sin recrear el renderer ni el mapa.
+     * @param {object} [config] Preset, valores sueltos o perfiles `keys`.
+     */
+    setLightingConfig(config = {}) {
+        const source = config ?? {};
+        this.lightingConfig = source.preset
+            ? resolveLightingConfig(source)
+            : resolveLightingConfig({ ...this.lightingConfig, ...source });
+
+        this._setLightingKeys(this.lightingConfig.keys);
+        this._setToneMapping(this.lightingConfig.toneMapping);
+        this.renderer.toneMappingExposure = this.lightingConfig.exposure;
+        this.scene.environmentIntensity = this.lightingConfig.environmentIntensity;
+        this.fillLight.color.set(this.lightingConfig.fillColor ?? 0xc4dcff);
+        this.characterAreaLight.color.set(this.lightingConfig.characterColor ?? 0xffffff);
+        this.updateTimeLighting(this.currentHour ?? 12);
+    }
+
+    /** Devuelve una copia de la configuración actual. */
+    getLightingConfig() {
+        return {
+            ...this.lightingConfig,
+            keys: this.lightingConfig.keys.map((key) => ({ ...key }))
+        };
     }
 
     resize() {
@@ -484,8 +516,14 @@ export class ThreeWorldRenderer {
         const groundTex = this._createGroundTexture();
         groundTex.repeat.set(width / 8, height / 8);
 
+        // Relieve sutil del terreno: el bump usa la misma textura de color
+        // (repetida más veces) para dar micro-variedad sin estirar las manchas.
+        const groundBump = groundTex;
+
         const material = new THREE.MeshStandardMaterial({
             map: groundTex,
+            bumpMap: groundBump,
+            bumpScale: 0.35,
             color: 0xffffff,
             roughness: 1,
             metalness: 0
@@ -1179,7 +1217,6 @@ export class ThreeWorldRenderer {
         this.camera.updateMatrixWorld(true);
     }
     render() {
-        //this.renderer.render(this.scene, this.camera);
         this.composer.render();
     }
 
@@ -1237,12 +1274,13 @@ export class ThreeWorldRenderer {
 
     /**
      * Actualiza la iluminación según el ciclo día/noche.
-     * @param {number} hour Valor entre 0 y 1.
+     * @param {number} hour Hora entre 0 y 24.
      */
     updateTimeLighting(hour) {
         const THREE = this.THREE;
 
         hour = ((hour % 24) + 24) % 24;
+        this.currentHour = hour;
 
         const keys = this.lightingKeys;
 
@@ -1269,9 +1307,15 @@ export class ThreeWorldRenderer {
 
         const lerp = (/** @type {number} */ x, /** @type {number} */ y) => THREE.MathUtils.lerp(x, y, t);
 
-        // Intensidad de las luces
-        this.ambientLight.intensity = lerp(a.ambient, b.ambient);
-        this.sunLight.intensity = lerp(a.sun, b.sun);
+        // Los valores globales escalan los perfiles día/noche configurados.
+        const config = this.lightingConfig;
+        const ambientScale = config.ambientIntensity
+            / Math.max(0.001, config.baseAmbientIntensity);
+        const sunScale = config.sunIntensity
+            / Math.max(0.001, config.baseSunIntensity);
+
+        this.ambientLight.intensity = lerp(a.ambient, b.ambient) * ambientScale;
+        this.sunLight.intensity = lerp(a.sun, b.sun) * sunScale;
 
         // Colores ambientales
         this.ambientLight.color.copy(a.ambientColor)
@@ -1315,14 +1359,36 @@ export class ThreeWorldRenderer {
 
         this.updateSunLight(hour);
 
-        // Intensidad de la iluminación cercana al personaje
+        // La referencia diurna se deriva de los perfiles configurados.
+        const daySunIntensity = Math.max(
+            0.001,
+            ...keys.map((key) => key.sun * sunScale)
+        );
         const nightFactor = 1 - THREE.MathUtils.clamp(
-            (this.ambientLight.intensity - 0.18) / (0.9 - 0.18),
+            this.sunLight.intensity / daySunIntensity,
             0, 1
         );
 
-        this.characterAreaLight.intensity = lerp(0.15, 1.0);
-        this.characterAreaLight.distance = lerp(5, 7);
+        this.characterAreaLight.intensity = THREE.MathUtils.lerp(
+            config.characterDayIntensity,
+            config.characterNightIntensity,
+            nightFactor
+        );
+        this.characterAreaLight.distance = THREE.MathUtils.lerp(
+            config.characterDayDistance,
+            config.characterNightDistance,
+            nightFactor
+        );
+        this.fillLight.intensity = THREE.MathUtils.lerp(
+            config.fillIntensity,
+            config.nightFillIntensity,
+            nightFactor
+        );
+        this.scene.environmentIntensity = THREE.MathUtils.lerp(
+            config.environmentIntensity,
+            config.nightEnvironmentIntensity,
+            nightFactor
+        );
 
         // El sprite utiliza MeshBasicMaterial, así que ajustamos
         // su brillo independientemente de las luces de Three.js.
@@ -1561,16 +1627,18 @@ export class ThreeWorldRenderer {
     _setupSunShadows() {
         const s = this.sunLight;
         s.castShadow = true;
-        s.shadow.mapSize.set(1024, 1024); // 1024 si necesitas rendimiento
-        s.shadow.bias = -0.0004;
-        s.shadow.normalBias = 0.03;
+        // Sombras AAA: mapa de 2048² y área amplia alrededor del jugador.
+        s.shadow.mapSize.set(2048, 2048);
+        s.shadow.bias = -0.00025;
+        s.shadow.normalBias = 0.045;
         s.shadow.radius = 3;
 
-        const r = 30; // área cubierta alrededor del jugador
+        const r = 45; // área cubierta alrededor del jugador
         const cam = s.shadow.camera;
         cam.left = -r; cam.right = r;
         cam.top = r; cam.bottom = -r;
-        cam.near = 1; cam.far = 140;
+        cam.near = 1; cam.far = 200;
+        cam.updateProjectionMatrix();
 
         this.scene.add(s.target);
     }
@@ -1602,6 +1670,16 @@ export class ThreeWorldRenderer {
             tz + this._sunDir.z * 60
         );
         this.sunLight.target.updateMatrixWorld();
+
+        // El relleno viene del lado contrario al sol y no genera otro mapa
+        // de sombras; solo recupera detalle en las zonas omitidas.
+        this.fillLight.target.position.set(tx, ty, tz);
+        this.fillLight.position.set(
+            tx - this._sunDir.x * 35,
+            ty + 25,
+            tz - this._sunDir.z * 35
+        );
+        this.fillLight.target.updateMatrixWorld();
     }
 
     /** Activa sombras en los objetos del mundo (casas, árboles, etc.). */
@@ -1617,19 +1695,44 @@ export class ThreeWorldRenderer {
 
     _createGroundTexture() {
         const THREE = this.THREE;
-        const size = 512;
+        const size = 1024;
         const c = document.createElement("canvas");
         c.width = c.height = size;
         const ctx = c.getContext("2d");
         if (ctx == null) return;
 
-        ctx.fillStyle = "#6fb84a";
+        // Base de césped con gradiente sutil para evitar planos monocromos.
+        const base = ctx.createLinearGradient(0, 0, size, size);
+        base.addColorStop(0, "#74bd4f");
+        base.addColorStop(0.5, "#6fb84a");
+        base.addColorStop(1, "#67ae45");
+        ctx.fillStyle = base;
         ctx.fillRect(0, 0, size, size);
 
-        for (let i = 0; i < 1100; i++) {
+        // Manchas grandes de vegetación (variación a escala de mapa).
+        for (let i = 0; i < 220; i++) {
             const x = Math.random() * size;
             const y = Math.random() * size;
-            const r = 5 + Math.random() * 20;
+            const r = 30 + Math.random() * 90;
+            const light = Math.random() > 0.5;
+            ctx.fillStyle = light
+                ? `rgba(180,225,105,${0.04 + Math.random() * 0.06})`
+                : `rgba(70,130,60,${0.04 + Math.random() * 0.05})`;
+
+            for (const ox of [-size, 0, size]) {
+                for (const oy of [-size, 0, size]) {
+                    ctx.beginPath();
+                    ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+
+        // Manchas medianas.
+        for (let i = 0; i < 900; i++) {
+            const x = Math.random() * size;
+            const y = Math.random() * size;
+            const r = 8 + Math.random() * 26;
             const light = Math.random() > 0.45;
             ctx.fillStyle = light
                 ? `rgba(190,235,110,${0.05 + Math.random() * 0.07})`
@@ -1644,10 +1747,41 @@ export class ThreeWorldRenderer {
             }
         }
 
+        // Briznas de hierba: trazos finos para detalle a corta distancia.
+        for (let i = 0; i < 5200; i++) {
+            const x = Math.random() * size;
+            const y = Math.random() * size;
+            const len = 3 + Math.random() * 7;
+            const lean = (Math.random() - 0.5) * 4;
+            const light = Math.random() > 0.5;
+            ctx.strokeStyle = light
+                ? `rgba(205,240,130,${0.25 + Math.random() * 0.3})`
+                : `rgba(70,140,60,${0.2 + Math.random() * 0.25})`;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + lean, y - len);
+            ctx.stroke();
+        }
+
+        // Puntos de tierra/flores dispersas para romper la uniformidad.
+        for (let i = 0; i < 260; i++) {
+            const x = Math.random() * size;
+            const y = Math.random() * size;
+            const r = 1 + Math.random() * 2.5;
+            const dirt = Math.random() > 0.6;
+            ctx.fillStyle = dirt
+                ? `rgba(120,100,70,${0.15 + Math.random() * 0.2})`
+                : `rgba(230,230,180,${0.1 + Math.random() * 0.15})`;
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
         const tex = new THREE.CanvasTexture(c);
         tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
         tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+        tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
         return tex;
     }
 

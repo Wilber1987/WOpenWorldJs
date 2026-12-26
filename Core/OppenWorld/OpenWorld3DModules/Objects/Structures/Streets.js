@@ -1,6 +1,7 @@
 //@ts-check
 import { WorldObject } from "../WorldObjectModels.js";
 import { mergeConfig } from "./config.js";
+import { createSurfaceMaterial } from "./GroundTextures.js";
 
 /* =====================================================================
    PavedStreet: calle de pavimento con textura procedural de asfalto.
@@ -9,7 +10,7 @@ import { mergeConfig } from "./config.js";
    • Soporta rotación (0 = a lo largo del eje Y, PI/2 = a lo largo del eje X).
    • Opciones configurables:
        - width, depth          : dimensiones del tramo
-       - asphaltColor          : tono base del asfalto (0x2a2a2c por defecto)
+       - asphaltColor          : tono base del asfalto (0x383a3d por defecto)
        - hasLaneMarkings       : mostrar líneas divisorias de carril
        - laneColor             : color de las líneas (blanco por defecto)
        - laneStyle             : "solid" | "dashed" | "double" | "none"
@@ -33,7 +34,7 @@ export class PavedStreet extends WorldObject {
         this.depth = depth;
 
         // Estética
-        this.asphaltColor = options.asphaltColor ?? 0x2a2a2c;
+        this.asphaltColor = options.asphaltColor ?? 0x383a3d;
         this.hasLaneMarkings = options.hasLaneMarkings ?? true;
         this.laneColor = options.laneColor ?? 0xf0f0e8;
         this.laneStyle = options.laneStyle ?? "dashed"; // solid | dashed | double | none
@@ -52,102 +53,6 @@ export class PavedStreet extends WorldObject {
 
         // Grosor del plano de asfalto (para evitar z-fighting con el suelo)
         this.thickness = options.thickness ?? 0.04;
-    }
-
-    // --------------------------------------------------
-    // TEXTURA PROCEDURAL DE ASFALTO
-    // --------------------------------------------------
-    _createAsphaltTexture(THREE) {
-        const size = 512;
-        const canvas = document.createElement("canvas");
-        canvas.width = size; canvas.height = size;
-        const ctx = canvas.getContext("2d");
-
-        // Base oscura
-        ctx.fillStyle = "#2a2a2c";
-        ctx.fillRect(0, 0, size, size);
-
-        // Grumos / gravilla
-        for (let i = 0; i < 8000; i++) {
-            const x = Math.random() * size;
-            const y = Math.random() * size;
-            const r = Math.random() * 1.5;
-            const brightness = 25 + Math.floor(Math.random() * 40);
-            ctx.fillStyle = `rgba(${brightness + 10},${brightness + 8},${brightness},${0.3 + Math.random() * 0.5})`;
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-            ctx.fill();
-        }
-
-        // Manchas más claras (parches)
-        for (let i = 0; i < 15; i++) {
-            const x = Math.random() * size;
-            const y = Math.random() * size;
-            const r = 20 + Math.random() * 40;
-            const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-            g.addColorStop(0, `rgba(70,70,70,${0.15 + Math.random() * 0.2})`);
-            g.addColorStop(1, "rgba(40,40,40,0)");
-            ctx.fillStyle = g;
-            ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-        }
-
-        // Grietas finas
-        for (let i = 0; i < 8; i++) {
-            ctx.strokeStyle = `rgba(15,15,15,${0.3 + Math.random() * 0.3})`;
-            ctx.lineWidth = 0.5 + Math.random();
-            ctx.beginPath();
-            let cx = Math.random() * size;
-            let cy = Math.random() * size;
-            ctx.moveTo(cx, cy);
-            for (let s = 0; s < 10; s++) {
-                cx += (Math.random() - 0.5) * 30;
-                cy += (Math.random() - 0.5) * 30;
-                ctx.lineTo(cx, cy);
-            }
-            ctx.stroke();
-        }
-
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-        // Repetir la textura a lo largo del tramo (1 vez por cada 4 unidades)
-        const aspect = this.depth / this.width;
-        tex.repeat.set(1, Math.max(1, aspect));
-        tex.colorSpace = THREE.SRGBColorSpace;
-        return tex;
-    }
-
-    // --------------------------------------------------
-    // TEXTURA DE ACERA (losas de hormigón)
-    // --------------------------------------------------
-    _createSidewalkTexture(THREE) {
-        const size = 256;
-        const canvas = document.createElement("canvas");
-        canvas.width = size; canvas.height = size;
-        const ctx = canvas.getContext("2d");
-
-        ctx.fillStyle = "#b8b0a6";
-        ctx.fillRect(0, 0, size, size);
-
-        // Losas cuadradas
-        const tileSize = size / 4;
-        ctx.strokeStyle = "#7a7268";
-        ctx.lineWidth = 3;
-        for (let i = 0; i <= 4; i++) {
-            ctx.beginPath(); ctx.moveTo(0, i * tileSize); ctx.lineTo(size, i * tileSize); ctx.stroke();
-            ctx.beginPath(); ctx.moveTo(i * tileSize, 0); ctx.lineTo(i * tileSize, size); ctx.stroke();
-        }
-
-        // Rugosidad
-        for (let i = 0; i < 3000; i++) {
-            ctx.fillStyle = `rgba(90,80,70,${Math.random() * 0.15})`;
-            ctx.fillRect(Math.random() * size, Math.random() * size, 1, 1);
-        }
-
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(this.sidewalkWidth / 2, this.depth / 2);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        return tex;
     }
 
     // --------------------------------------------------
@@ -172,12 +77,12 @@ export class PavedStreet extends WorldObject {
         };
 
         // --- ASFALTO (plano horizontal) ---
-        const asphaltTex = this._createAsphaltTexture(THREE);
-        const asphaltMat = new THREE.MeshStandardMaterial({
-            map: asphaltTex,
+        const asphaltMat = createSurfaceMaterial(THREE, "asphalt", {
             color: this.asphaltColor,
-            roughness: 0.95,
-            metalness: 0.0
+            repeatX: Math.max(0.25, this.width / 4),
+            repeatY: Math.max(1, this.depth / 4),
+            seed: 0xA5F417,
+            normalScale: 0.32
         });
 
         const asphaltGeo = new THREE.BoxGeometry(this.width, this.thickness, this.depth);
@@ -185,11 +90,12 @@ export class PavedStreet extends WorldObject {
 
         // --- MARCAS DE CARRIL ---
         if (this.hasLaneMarkings && this.laneStyle !== "none") {
-            const lineMat = new THREE.MeshStandardMaterial({
+            const lineMat = createSurfaceMaterial(THREE, "paint", {
                 color: this.laneColor,
-                roughness: 0.6,
-                emissive: this.laneColor,
-                emissiveIntensity: 0.1
+                repeatX: 1,
+                repeatY: Math.max(1, this.depth / 2),
+                seed: 0x9A17,
+                normalScale: 0.16
             });
 
             // Líneas divisorias entre carriles (a lo largo del eje Z)
@@ -246,9 +152,12 @@ export class PavedStreet extends WorldObject {
 
         // --- BORDILLOS ---
         if (this.hasCurbs) {
-            const curbMat = new THREE.MeshStandardMaterial({
+            const curbMat = createSurfaceMaterial(THREE, "concrete", {
                 color: this.curbColor,
-                roughness: 0.9
+                repeatX: Math.max(0.25, this.curbWidth),
+                repeatY: Math.max(1, this.depth / 2),
+                seed: 0xC0B5,
+                normalScale: 0.28
             });
             const curbY = this.thickness + this.curbHeight / 2;
 
@@ -268,11 +177,12 @@ export class PavedStreet extends WorldObject {
 
         // --- ACERAS ---
         if (this.hasSidewalks) {
-            const sidewalkTex = this._createSidewalkTexture(THREE);
-            const sidewalkMat = new THREE.MeshStandardMaterial({
-                map: sidewalkTex,
+            const sidewalkMat = createSurfaceMaterial(THREE, "concrete", {
                 color: this.sidewalkColor,
-                roughness: 0.9
+                repeatX: Math.max(0.25, this.sidewalkWidth / 4),
+                repeatY: Math.max(1, this.depth / 4),
+                seed: 0x5D3E,
+                normalScale: 0.38
             });
             const swHeight = 0.15;
             const swY = this.thickness + swHeight / 2;
@@ -562,54 +472,6 @@ export class DirtPath extends WorldObject {
     }
 
     // --------------------------------------------------
-    // TEXTURA PROCEDURAL DE TIERRA
-    // --------------------------------------------------
-    _createDirtTexture(THREE) {
-        const size = 512;
-        const canvas = document.createElement("canvas");
-        canvas.width = size; canvas.height = size;
-        const ctx = canvas.getContext("2d");
-
-        // Base
-        ctx.fillStyle = `#${new THREE.Color(this.dirtColorHex).getHexString()}`;
-        ctx.fillRect(0, 0, size, size);
-
-        // Ruido y variaciones de tono
-        for (let i = 0; i < 12000; i++) {
-            const x = Math.random() * size;
-            const y = Math.random() * size;
-            const r = Math.random() * 2.5;
-            const lightness = Math.random();
-            const alpha = 0.1 + Math.random() * 0.25;
-
-            ctx.fillStyle = lightness > 0.6
-                ? `rgba(230, 210, 180, ${alpha})` // Zonas secas/claras
-                : `rgba(40, 25, 15, ${alpha})`;   // Zonas húmedas/oscuras
-
-            ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-        }
-
-        // Huellas sutiles / surcos
-        ctx.globalAlpha = 0.08;
-        ctx.fillStyle = '#2a1a0a';
-        for (let i = 0; i < 15; i++) {
-            const x = Math.random() * size;
-            const y = Math.random() * size;
-            ctx.beginPath();
-            ctx.ellipse(x, y, 8 + Math.random() * 10, 20 + Math.random() * 15, Math.random() * 0.5, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        ctx.globalAlpha = 1.0;
-
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-        // Repetir a lo largo del camino para mantener la calidad
-        tex.repeat.set(Math.max(1, this.width / 2), Math.max(1, this.depth / 2));
-        tex.colorSpace = THREE.SRGBColorSpace;
-        return tex;
-    }
-
-    // --------------------------------------------------
     // RENDER
     // --------------------------------------------------
     render(engine) {
@@ -620,13 +482,15 @@ export class DirtPath extends WorldObject {
         group.userData.worldObject = this;
 
         // --- 1. PLANO DE TIERRA ---
-        const dirtTex = this._createDirtTexture(THREE);
-        const dirtMat = new THREE.MeshStandardMaterial({
-            map: dirtTex,
-            roughness: 1.0,
-            metalness: 0.0,
-            transparent: true, // Necesario para el fade de bordes
-            alphaTest: 0.01, defines: { USE_UV: '' }
+        const dirtMat = createSurfaceMaterial(THREE, "dirt", {
+            color: this.dirtColorHex,
+            repeatX: Math.max(0.5, this.width / 2),
+            repeatY: Math.max(1, this.depth / 2),
+            seed: 0xD17,
+            normalScale: 0.48,
+            transparent: true,
+            alphaTest: 0.01,
+            defines: { USE_UV: "" }
         });
 
         // SHADER PARA DESVANECER BORDES (Edge Fade)
@@ -724,7 +588,7 @@ export class Crosswalk extends WorldObject {
         // Estética
         this.stripeCount = options.stripeCount ?? Math.max(4, Math.floor(width / 0.8));
         this.stripeColor = options.stripeColor ?? 0xe8e8e0;
-        this.asphaltColor = options.asphaltColor ?? 0x2a2a2c;
+        this.asphaltColor = options.asphaltColor ?? 0x383a3d;
         this.wearLevel = options.wearLevel ?? 0.3; // 0..1
 
         // Ramps en bordillos
@@ -734,91 +598,6 @@ export class Crosswalk extends WorldObject {
         // Grosor del plano (anti z-fighting)
         this.thickness = options.thickness ?? 0.04;
         this.stripeThickness = 0.02;
-    }
-
-    // --------------------------------------------------
-    // TEXTURA PROCEDURAL DE ASFALTO
-    // --------------------------------------------------
-    _createAsphaltTexture(THREE) {
-        const size = 512;
-        const canvas = document.createElement("canvas");
-        canvas.width = size; canvas.height = size;
-        const ctx = canvas.getContext("2d");
-
-        ctx.fillStyle = "#2a2a2c";
-        ctx.fillRect(0, 0, size, size);
-
-        // Gravilla
-        for (let i = 0; i < 6000; i++) {
-            const x = Math.random() * size;
-            const y = Math.random() * size;
-            const r = Math.random() * 1.5;
-            const b = 25 + Math.floor(Math.random() * 40);
-            ctx.fillStyle = `rgba(${b + 10},${b + 8},${b},${0.3 + Math.random() * 0.4})`;
-            ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-        }
-
-        // Manchas de aceite / parches
-        for (let i = 0; i < 10; i++) {
-            const x = Math.random() * size;
-            const y = Math.random() * size;
-            const r = 15 + Math.random() * 30;
-            const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-            g.addColorStop(0, `rgba(60,60,60,${0.1 + Math.random() * 0.15})`);
-            g.addColorStop(1, "rgba(40,40,40,0)");
-            ctx.fillStyle = g;
-            ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-        }
-
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(this.width / 4, this.depth / 4);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        return tex;
-    }
-
-    // --------------------------------------------------
-    // TEXTURA DE FRANJA CON DESGASTE
-    // --------------------------------------------------
-    _createStripeTexture(THREE) {
-        const size = 128;
-        const canvas = document.createElement("canvas");
-        canvas.width = size; canvas.height = size;
-        const ctx = canvas.getContext("2d");
-
-        // Base blanca
-        ctx.fillStyle = "#e8e8e0";
-        ctx.fillRect(0, 0, size, size);
-
-        // Desgaste: manchas de asfalto que "comen" la pintura
-        const wearSpots = Math.floor(this.wearLevel * 40);
-        for (let i = 0; i < wearSpots; i++) {
-            const x = Math.random() * size;
-            const y = Math.random() * size;
-            const r = 3 + Math.random() * 8;
-            ctx.fillStyle = `rgba(42,42,44,${0.3 + Math.random() * 0.5})`;
-            ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-        }
-
-        // Bordes irregulares (desgaste en los extremos)
-        for (let i = 0; i < 20; i++) {
-            const edge = Math.random() > 0.5 ? 0 : size;
-            const x = Math.random() * size;
-            const y = edge + (Math.random() - 0.5) * 10;
-            const r = 2 + Math.random() * 5;
-            ctx.fillStyle = `rgba(42,42,44,${0.4 + Math.random() * 0.3})`;
-            ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-        }
-
-        // Textura de pintura (porosidad)
-        for (let i = 0; i < 500; i++) {
-            ctx.fillStyle = `rgba(200,200,190,${Math.random() * 0.3})`;
-            ctx.fillRect(Math.random() * size, Math.random() * size, 1, 1);
-        }
-
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        return tex;
     }
 
     // --------------------------------------------------
@@ -843,12 +622,12 @@ export class Crosswalk extends WorldObject {
         };
 
         // --- 1. ASFALTO BASE ---
-        const asphaltTex = this._createAsphaltTexture(THREE);
-        const asphaltMat = new THREE.MeshStandardMaterial({
-            map: asphaltTex,
+        const asphaltMat = createSurfaceMaterial(THREE, "asphalt", {
             color: this.asphaltColor,
-            roughness: 0.95,
-            metalness: 0.0
+            repeatX: Math.max(0.25, this.width / 4),
+            repeatY: Math.max(1, this.depth / 4),
+            seed: 0xA5F417,
+            normalScale: 0.32
         });
         addMesh(
             new THREE.BoxGeometry(this.width, this.thickness, this.depth),
@@ -856,13 +635,12 @@ export class Crosswalk extends WorldObject {
         );
 
         // --- 2. FRANJAS BLANCAS ---
-        const stripeTex = this._createStripeTexture(THREE);
-        const stripeMat = new THREE.MeshStandardMaterial({
-            map: stripeTex,
+        const stripeMat = createSurfaceMaterial(THREE, "paint", {
             color: this.stripeColor,
-            roughness: 0.7,
-            emissive: this.stripeColor,
-            emissiveIntensity: 0.05
+            repeatX: 1,
+            repeatY: Math.max(1, this.depth / 2),
+            seed: 0x9A17,
+            normalScale: 0.16
         });
 
         // Calcular dimensiones de cada franja
@@ -888,10 +666,7 @@ export class Crosswalk extends WorldObject {
         }
 
         // --- 3. LÍNEAS DE BORDE (opcional, líneas blancas en los extremos) ---
-        const borderMat = new THREE.MeshStandardMaterial({
-            color: this.stripeColor,
-            roughness: 0.7
-        });
+        const borderMat = stripeMat;
         const borderWidth = 0.15;
         const borderDepth = this.depth - 0.4;
 
@@ -914,9 +689,12 @@ export class Crosswalk extends WorldObject {
 
         // --- 4. RAMPAS EN BORDILLOS ---
         if (this.hasCurbRamps) {
-            const curbMat = new THREE.MeshStandardMaterial({
+            const curbMat = createSurfaceMaterial(THREE, "concrete", {
                 color: 0x9a9590,
-                roughness: 0.9
+                repeatX: Math.max(0.25, this.width / 4),
+                repeatY: Math.max(1, 0.8 / 4),
+                seed: 0xC0B5,
+                normalScale: 0.28
             });
 
             // Rampa en el borde norte (y negativo)
