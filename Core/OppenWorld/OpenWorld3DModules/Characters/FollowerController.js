@@ -145,7 +145,16 @@ export class FollowerController {
         const DEAD_ZONE = opts.followerDeadZone ?? 0.3;
         const DIR_MARGIN = opts.followerDirMarginRad ?? 0.12;
 
-        const leaderSpeed = leader.speed ?? opts.moveSpeed ?? 3;
+        // Misma fórmula de velocidad que el motor: caminar se reduce sobre la
+        // base (walkSpeedMultiplier) y correr es caminar * runSpeedMultiplier.
+        // Los seguidores usan la velocidad efectiva del líder para poder seguirlo.
+        const engine = this.module.engine;
+        const engineOpts = engine?.options ?? {};
+        const baseSpeed = leader.speed ?? opts.moveSpeed ?? 3;
+        const walkSpeed = baseSpeed * (opts.walkSpeedMultiplier ?? engineOpts.walkSpeedMultiplier ?? 0.75);
+        const leaderSpeed = engine?.isRunning
+            ? walkSpeed * (engine.runSpeedMultiplier ?? 2)
+            : walkSpeed;
         const maxSpeed = leaderSpeed * catchUp;
 
         // Velocidad real del líder (feedforward)
@@ -283,6 +292,10 @@ export class FollowerController {
                     follower.direction = candidate;
                 }
             }
+
+            // Refleja el modo correr para que el follower también cambie
+            // la animación de walk a run.
+            follower.isRunning = Boolean(engine?.isRunning);
 
             try {
                 follower.updateAnimation?.(dt, st.moving);

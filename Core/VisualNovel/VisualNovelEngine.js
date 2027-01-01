@@ -33,7 +33,7 @@ export class VisualNovelEngine {
         this.jumpTriggered = false;
 
         /** @type {boolean} */
-        this.autoPlay = true;
+        this.autoPlay = false;
 
         /** @type {Number} */
         this.autoPlayTimeOut = 1000;

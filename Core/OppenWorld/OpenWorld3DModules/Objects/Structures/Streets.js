@@ -2,6 +2,7 @@
 import { WorldObject } from "../WorldObjectModels.js";
 import { mergeConfig } from "./config.js";
 import { createSurfaceMaterial } from "./GroundTextures.js";
+import { extendToHorizon } from "./StreetExtension.js";
 
 /* =====================================================================
    PavedStreet: calle de pavimento con textura procedural de asfalto.
@@ -53,6 +54,7 @@ export class PavedStreet extends WorldObject {
 
         // Grosor del plano de asfalto (para evitar z-fighting con el suelo)
         this.thickness = options.thickness ?? 0.04;
+        this.extendsToHorizon = options.extendToHorizon ?? true;
     }
 
     // --------------------------------------------------
@@ -206,6 +208,7 @@ export class PavedStreet extends WorldObject {
         engine.renderer.scene.add(group);
         engine.renderer.registerWalkable?.(group);
         this.AsingProps(group, engine, true);
+        if (this.extendsToHorizon) extendToHorizon(engine, group, this.depth);
     }
 }
 
@@ -469,6 +472,7 @@ export class DirtPath extends WorldObject {
         this.depth = depth;
         this.dirtColorHex = options.dirtColor ?? 0x5c4a3a;
         this.stoneDensity = options.stoneDensity ?? 15;
+        this.extendsToHorizon = options.extendToHorizon ?? true;
     }
 
     // --------------------------------------------------
@@ -553,6 +557,7 @@ export class DirtPath extends WorldObject {
         engine.renderer.scene.add(group);
         engine.renderer.registerWalkable?.(group);
         this.AsingProps(group, engine, true);
+        if (this.extendsToHorizon) extendToHorizon(engine, group, this.depth);
     }
 }
 

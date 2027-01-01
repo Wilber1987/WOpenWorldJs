@@ -7,6 +7,11 @@ import { CharacterModel } from "../../../Common/CharacterModel.js";
 import { GameMap } from "../../OpenWordModules/Models.js";
 import { Sky } from "three/addons/objects/Sky.js";
 import { resolveLightingConfig } from "./LightingConfig.js";
+import {
+    buildHorizon,
+    createOpenWorldGroundGeometry,
+    getHorizonLayout
+} from "./Horizon.js";
 
 
 
@@ -263,7 +268,9 @@ export class ThreeWorldRenderer {
         this.ground = null;
         /** @type {THREE.Sprite | null} */
         this.playerSprite = null;
+        this.playerVisible = true;
         /** @type {THREE.Texture | null} */
+
         this.playerTexture = null;
         this.mapSize = { width: 1, height: 1 };
         this.target = new THREE.Vector3();
@@ -396,7 +403,8 @@ export class ThreeWorldRenderer {
                     color: map.bgColor ?? "#87a9bd",
                     image: map.backgroundImage ?? null
                 },
-                environment: {}
+                environment: {},
+                horizon: map.horizon ?? null
             };
 
         const width = Number(config.width ?? map.w);
@@ -455,6 +463,9 @@ export class ThreeWorldRenderer {
 
         this._currentMapBackground = new THREE.Color(backgroundColor);
         this.scene.background.copy(this._currentMapBackground);
+        // Reinicia la niebla al cambiar de mapa para no heredar la de un
+        // escenario abierto anterior. _buildOpenWorld la ajusta si hay horizonte.
+        this.scene.fog = new THREE.Fog(this._currentMapBackground.clone(), 60, 220);
 
         // 5. Crear contenedor del escenario.
         const group = new THREE.Group();
@@ -510,13 +521,34 @@ export class ThreeWorldRenderer {
 
         const width = config.width;
         const height = config.height;
+        const horizon = config.horizon ?? map.horizon ?? null;
+        const hasHorizon = horizon && horizon.enabled !== false;
+        const extension = hasHorizon
+            ? Math.max(8, Number(horizon.extension ?? 64))
+            : 0;
+        const layout = hasHorizon ? getHorizonLayout(extension, horizon.distance) : null;
+        const terrainExtension = layout?.terrainExtension ?? extension;
+        const visualWidth = width + terrainExtension * 2;
+        const visualHeight = height + terrainExtension * 2;
 
         group.name = "OpenWorld3D";
 
-        const geometry = new THREE.PlaneGeometry(width, height);
+        // El suelo visual se prolonga más allá del límite de colisión. Con
+        // horizonte se convierte en una malla que asciende hacia el fondo;
+        // dentro del mapa permanece plano y los portales no cambian.
+        const geometry = hasHorizon
+            ? createOpenWorldGroundGeometry(THREE, {
+                width,
+                height,
+                extension,
+                distance: horizon.distance,
+                reliefHeight: horizon.reliefHeight,
+                biome: horizon.biome
+            })
+            : new THREE.PlaneGeometry(visualWidth, visualHeight);
 
         const groundTex = this._createGroundTexture();
-        groundTex.repeat.set(width / 8, height / 8);
+        groundTex.repeat.set(visualWidth / 8, visualHeight / 8);
 
         // Relieve sutil del terreno: el bump usa la misma textura de color
         // (repetida más veces) para dar micro-variedad sin estirar las manchas.
@@ -533,12 +565,36 @@ export class ThreeWorldRenderer {
 
         const ground = new THREE.Mesh(geometry, material);
 
-        ground.rotation.x = -Math.PI / 2;
-        ground.position.set(width / 2, 0, height / 2);
+        if (hasHorizon) {
+            // La malla ya está en coordenadas X/Z del mundo.
+            ground.position.set(0, 0, 0);
+        } else {
+            ground.rotation.x = -Math.PI / 2;
+            ground.position.set(width / 2, 0, height / 2);
+        }
         ground.receiveShadow = true;
         ground.userData.walkable = true;
 
         group.add(ground);
+
+        if (hasHorizon) {
+            const fogNear = Math.max(1, Number(horizon.fogNear ?? Math.max(40, extension * 0.9)));
+            const fogFar = Math.max(
+                fogNear + 1,
+                Number(horizon.fogFar ?? Math.max(160, extension * 3))
+            );
+            this.scene.fog = new THREE.Fog(this.scene.background.clone(), fogNear, fogFar);
+            group.add(buildHorizon(THREE, {
+                width,
+                height,
+                biome: horizon.biome ?? "nature",
+                extension,
+                distance: horizon.distance,
+                reliefHeight: horizon.reliefHeight,
+                mountainHeight: horizon.mountainHeight,
+                seed: horizon.seed ?? map.name
+            }));
+        }
 
         this.ground = ground;
 
@@ -869,7 +925,7 @@ export class ThreeWorldRenderer {
         }
 
         this.playerSprite.position.y = 0;
-        this.playerSprite.visible = true;
+        this.playerSprite.visible = this.playerVisible;
 
         this.updatePlayerBillboard();
     }
@@ -1041,9 +1097,26 @@ export class ThreeWorldRenderer {
      * @param {number} [dt]
      */
 
+    /** Oculta al piloto mientras conduce; el coche sigue visible. */
+    setPlayerVisible(visible) {
+        this.playerVisible = Boolean(visible);
+        if (this.playerSprite) {
+            this.playerSprite.visible = this.playerVisible && !this.playerModel;
+        }
+        this.playerModel?.setVisible?.(this.playerVisible);
+    }
+
     updatePlayer(position, cameraTarget, dt = 1 / 60) {
-        // ⛰️ Altura del terreno bajo los pies del jugador.
-        const groundY = this._updatePlayerGround(position.x, position.y, dt);
+        if (!this.playerVisible) {
+            if (this.playerSprite) this.playerSprite.visible = false;
+            if (this.playerModel) this.playerModel.setVisible(false);
+        }
+        // ⛰️ Altura del terreno bajo los pies del jugador. Montado, se le suma
+        // el punto de asiento de la montura (riderSeatOffset lo fija el motor
+        // al montar y lo resetea a 0 al desmontar).
+
+        const groundY = this._updatePlayerGround(position.x, position.y, dt)
+            + (Number(position.riderSeatOffset) || 0);
 
         // 🧊 Modelo 3D del jugador (si existe).
         if (this.playerModel) {
@@ -1056,7 +1129,7 @@ export class ThreeWorldRenderer {
             );
             this.playerModel.setState(position.state ?? "idle");
             // Un personaje con hp <= 0 NO se oculta: queda tumbado con la animación "death".
-            this.playerModel.setVisible(true);
+            this.playerModel.setVisible(this.playerVisible);
             this.playerModel.update(dt);
         }
 
@@ -1067,10 +1140,8 @@ export class ThreeWorldRenderer {
                 position.y
             );
 
-            // El modelo 3D sustituye al sprite del jugador.
-            if (this.playerModel) {
-                this.playerSprite.visible = false;
-            }
+            // El modelo 3D sustituye al sprite; el piloto puede estar oculto al montar.
+            this.playerSprite.visible = this.playerVisible && !this.playerModel;
         }
 
         const target = cameraTarget

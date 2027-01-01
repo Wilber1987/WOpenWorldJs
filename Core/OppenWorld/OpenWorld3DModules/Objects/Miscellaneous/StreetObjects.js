@@ -246,6 +246,103 @@ export class StreetSign extends WorldObject {
        - addLight       : emitir luz real al entorno (afecta rendimiento)
        - hasPedestrian  : añadir semáforo peatonal pequeño
    ===================================================================== */
+/** Normaliza una aproximación: east/west = eje h; north/south = eje v. */
+function trafficApproach(options) {
+    const value = options.approach;
+    if (typeof value === "string") {
+        const dirs = {
+            east: { axis: "h", dir: 1 }, west: { axis: "h", dir: -1 },
+            south: { axis: "v", dir: 1 }, north: { axis: "v", dir: -1 }
+        };
+        return dirs[value.toLowerCase()] ?? null;
+    }
+    if (value && typeof value === "object") {
+        return { axis: value.axis ?? options.axis ?? "h", dir: value.dir ?? value.direction ?? 1 };
+    }
+    if (options.axis) return { axis: options.axis, dir: options.dir ?? options.direction ?? 1 };
+    return null;
+}
+
+function trafficSignalRotation(approach) {
+    const d = approach.axis === "h" ? { x: approach.dir, z: 0 } : { x: 0, z: approach.dir };
+    // El frente local del semáforo es +z; debe mirar hacia quien se acerca.
+    return Math.atan2(-d.x, -d.z);
+}
+
+/**
+ * Controlador compartido de una intersección de cuatro aproximaciones.
+ * Los ejes perpendiculares nunca tienen verde a la vez y hay todo-rojo
+ * entre fases. Los coches consultan el fase según su eje, no por proximidad.
+ */
+export class TrafficLightController {
+    constructor(options = {}) {
+        this.greenTime = Math.max(0.1, options.greenTime ?? 8);
+        this.yellowTime = Math.max(0.1, options.yellowTime ?? 2);
+        this.allRedTime = Math.max(0, options.allRedTime ?? 1.5);
+        this.startAxis = options.startAxis === "v" ? "v" : "h";
+        this.axis = this.startAxis;
+        this._phase = ["green", "yellow", "red"].includes(options.startPhase)
+            ? options.startPhase : "green";
+        this._remaining = this._duration(this._phase);
+        this._raf = null;
+    }
+
+    _duration(phase) {
+        if (phase === "green") return this.greenTime;
+        if (phase === "yellow") return this.yellowTime;
+        return this.allRedTime;
+    }
+
+    get phase() { return this._phase; }
+
+    /** Verde sólo para el eje activo; el otro eje siempre está en rojo. */
+    getPhase(axis) {
+        if (!axis || axis === this.axis) return this._phase;
+        return "red";
+    }
+
+    getPhaseFor(approach) {
+        return this.getPhase(approach?.axis);
+    }
+
+    update(dt) {
+        this._remaining -= Math.max(0, dt);
+        let guard = 0;
+        while (this._remaining <= 0 && guard++ < 12) {
+            if (this._phase === "green") {
+                this._phase = "yellow";
+            } else if (this._phase === "yellow") {
+                this._phase = "red";
+            } else {
+                this.axis = this.axis === this.startAxis
+                    ? (this.startAxis === "h" ? "v" : "h")
+                    : this.startAxis;
+                this._phase = "green";
+            }
+            this._remaining += this._duration(this._phase);
+        }
+        if (this._remaining <= 0) this._remaining = 0;
+    }
+
+    start() {
+        if (this._raf !== null || typeof globalThis.requestAnimationFrame !== "function") return;
+        let last = globalThis.performance?.now?.() ?? Date.now();
+        const tick = () => {
+            const now = globalThis.performance?.now?.() ?? Date.now();
+            this.update(Math.min(0.1, Math.max(0, (now - last) / 1000)));
+            last = now;
+            this._raf = globalThis.requestAnimationFrame(tick);
+        };
+        this._raf = globalThis.requestAnimationFrame(tick);
+    }
+
+    destroy() {
+        if (this._raf !== null && typeof globalThis.cancelAnimationFrame === "function")
+            globalThis.cancelAnimationFrame(this._raf);
+        this._raf = null;
+    }
+}
+
 export class TrafficLight extends WorldObject {
     constructor(x, y, options = {}) {
         super(x, y, 0.4, 0.4, options);
@@ -259,9 +356,86 @@ export class TrafficLight extends WorldObject {
         this.addLight = options.addLight ?? true;
         this.hasPedestrian = options.hasPedestrian ?? false;
 
+        this.approach = trafficApproach(options);
+        this.axis = this.approach?.axis ?? options.axis ?? "h";
+        this.direction = this.approach?.dir ?? options.dir ?? options.direction ?? 1;
+        this.controller = options.controller ?? null;
+        this.lanes = Math.max(1, Math.min(4, Math.floor(options.lanes ?? 1)));
+        this.modern = options.modern ?? (this.lanes > 1 || Boolean(this.approach) || Boolean(this.controller));
+        if (options.poleHeight == null && this.modern) this.poleHeight = 4.2;
+        this.laneOffsets = options.laneOffsets ??
+            Array.from({ length: this.lanes }, (_, i) => (i - (this.lanes - 1) / 2) * 1.05);
+        const intersection = options.intersection;
+        this.intersection = Array.isArray(intersection)
+            ? { x: Number(intersection[0]), y: Number(intersection[1]) }
+            : intersection && Number.isFinite(intersection.x) && Number.isFinite(intersection.y)
+                ? { x: intersection.x, y: intersection.y }
+                : (Number.isFinite(options.intersectionX) && Number.isFinite(options.intersectionY)
+                    ? { x: options.intersectionX, y: options.intersectionY } : null);
+        this.rotation = options.rotation ??
+            (this.approach ? trafficSignalRotation(this.approach) : 0);
+
         this._animRAF = null;
-        this._lights = {};   // referencias a materiales
+        this._lights = {};   // materiales del primer cabezal (compatibilidad)
         this._pointLights = {};
+        this._lampSets = []; // cada carril tiene su propio juego de lámparas
+        this._phase = this.controller ? this.controller.getPhase(this.axis) : this.startPhase;
+    }
+
+    getApproach() { return this.approach; }
+
+    /** Fase vehicular actual: "green" | "yellow" | "red". */
+    getPhase() {
+        return this.controller ? this.controller.getPhase(this.axis) : (this._phase ?? "green");
+    }
+
+    /** Una aproximación distinta nunca debe heredar la fase de este cabezal. */
+    getPhaseFor(approach) {
+        if (this.approach && (!approach || approach.axis !== this.approach.axis ||
+            approach.dir !== this.approach.dir)) return "red";
+        return this.getPhase();
+    }
+
+    _createSignalHead(THREE, group, boxMat, offset, headY, laneIndex) {
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.2, 0.35), boxMat);
+        head.position.set(offset, headY, 0.15);
+        head.castShadow = true;
+        group.add(head);
+
+        const set = { pointLights: {} };
+        const defs = [
+            { key: "red", color: 0xff2020, y: headY + 0.38 },
+            { key: "yellow", color: 0xffb020, y: headY },
+            { key: "green", color: 0x20c040, y: headY - 0.38 }
+        ];
+        for (const def of defs) {
+            const mat = new THREE.MeshStandardMaterial({
+                color: def.color, emissive: def.color, emissiveIntensity: 0,
+                roughness: 0.3
+            });
+            const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 16), mat);
+            lamp.position.set(offset, def.y, 0.34);
+            group.add(lamp);
+            set[def.key] = mat;
+
+            const visor = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.16, 0.16, 0.1, 12, 1, false, 0, Math.PI), boxMat
+            );
+            visor.rotation.x = Math.PI / 2;
+            visor.rotation.z = Math.PI;
+            visor.position.set(offset, def.y + 0.06, 0.38);
+            group.add(visor);
+
+            // Los cabezales secundarios sólo usan emisivo para no multiplicar
+            // PointLights en intersecciones de varios carriles.
+            if (this.addLight && laneIndex === 0) {
+                const pl = new THREE.PointLight(def.color, 0, 5);
+                pl.position.set(offset, def.y, 0.5);
+                group.add(pl);
+                set.pointLights[def.key] = pl;
+            }
+        }
+        return set;
     }
 
     // --------------------------------------------------
@@ -299,57 +473,28 @@ export class TrafficLight extends WorldObject {
         base.position.y = 0.05;
         group.add(base);
 
-        // --- CABEZAL DEL SEMÁFORO ---
+        // --- CABEZALES: uno por carril en estructuras modernas ---
         const headY = this.poleHeight - 0.5;
-        const head = new THREE.Mesh(
-            new THREE.BoxGeometry(0.45, 1.2, 0.35),
-            boxMat
-        );
-        head.position.set(0, headY, 0.15);
-        head.castShadow = true;
-        group.add(head);
-
-        // --- LAS TRES LUCES ---
-        const lightDefs = [
-            { key: "red", color: 0xff2020, y: headY + 0.38 },
-            { key: "yellow", color: 0xffb020, y: headY },
-            { key: "green", color: 0x20c040, y: headY - 0.38 }
-        ];
-
-        for (const def of lightDefs) {
-            // Lámpara (esfera emisiva)
-            const mat = new THREE.MeshStandardMaterial({
-                color: def.color,
-                emissive: def.color,
-                emissiveIntensity: 0, // se anima
-                roughness: 0.3, defines: { USE_UV: '' }
-            });
-            const lamp = new THREE.Mesh(
-                new THREE.SphereGeometry(0.13, 16, 16),
-                mat
+        const offsets = this.modern ? this.laneOffsets : [0];
+        if (this.modern) {
+            const minOffset = Math.min(0, ...offsets);
+            const maxOffset = Math.max(0, ...offsets);
+            const armLength = Math.max(0.8, maxOffset - minOffset + 0.8);
+            const arm = new THREE.Mesh(
+                new THREE.BoxGeometry(armLength, 0.12, 0.14), boxMat
             );
-            lamp.position.set(0, def.y, 0.34);
-            group.add(lamp);
-            this._lights[def.key] = mat;
-
-            // Visera sobre la luz
-            const visor = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.16, 0.16, 0.1, 12, 1, false, 0, Math.PI),
-                boxMat
-            );
-            visor.rotation.x = Math.PI / 2;
-            visor.rotation.z = Math.PI;
-            visor.position.set(0, def.y + 0.06, 0.38);
-            group.add(visor);
-
-            // PointLight opcional
-            if (this.addLight) {
-                const pl = new THREE.PointLight(def.color, 0, 5);
-                pl.position.set(0, def.y, 0.5);
-                group.add(pl);
-                this._pointLights[def.key] = pl;
-            }
+            arm.position.set(minOffset + armLength / 2, headY + 0.68, 0);
+            arm.castShadow = true;
+            group.add(arm);
         }
+
+        this._lampSets = offsets.map((offset, index) =>
+            this._createSignalHead(THREE, group, boxMat, offset, headY, index)
+        );
+        // Conservar las referencias originales para compatibilidad con otros objetos.
+        this._lights = { ...(this._lampSets[0] ?? {}) };
+        delete this._lights.pointLights;
+        this._pointLights = this._lampSets[0]?.pointLights ?? {};
 
         // --- SEMÁFORO PEATONAL (opcional, más bajo) ---
         if (this.hasPedestrian) {
@@ -387,35 +532,38 @@ export class TrafficLight extends WorldObject {
         this.AsingProps(group, engine, true);
 
         // --- LOOP DE ANIMACIÓN DEL CICLO ---
+        if (this.controller) this.controller.start();
         const clock = new THREE.Clock();
         const phaseOffsets = { green: 0, yellow: this.greenTime, red: this.greenTime + this.yellowTime };
         const totalCycle = this.greenTime + this.yellowTime + this.redTime;
-        let startTime = -phaseOffsets[this.startPhase]; // empezar en la fase pedida
+        const startTime = -phaseOffsets[this.startPhase];
 
         const animate = () => {
             this._animRAF = requestAnimationFrame(animate);
-            const elapsed = clock.getElapsedTime() + startTime;
-            const t = ((elapsed % totalCycle) + totalCycle) % totalCycle;
-
-            // Determinar fase activa
-            const active =
-                t < this.greenTime ? "green" :
+            let active;
+            if (this.controller) {
+                active = this.getPhase();
+            } else {
+                const elapsed = clock.getElapsedTime() + startTime;
+                const t = ((elapsed % totalCycle) + totalCycle) % totalCycle;
+                active = t < this.greenTime ? "green" :
                     t < this.greenTime + this.yellowTime ? "yellow" : "red";
+                this._phase = active;
+            }
+            this._phase = active;
 
-            // Actualizar intensidades
-            for (const key of ["red", "yellow", "green"]) {
-                const isOn = key === active;
-                if (this._lights[key]) {
-                    this._lights[key].emissiveIntensity = isOn ? 1.5 : 0.05;
-                }
-                if (this._pointLights[key]) {
-                    this._pointLights[key].intensity = isOn ? 1.2 : 0;
+            // Todos los carriles del mismo aproximación comparten la fase.
+            for (const set of this._lampSets) {
+                for (const key of ["red", "yellow", "green"]) {
+                    const isOn = key === active;
+                    if (set[key]) set[key].emissiveIntensity = isOn ? 1.5 : 0.05;
+                    if (set.pointLights?.[key]) set.pointLights[key].intensity = isOn ? 1.2 : 0;
                 }
             }
 
-            // Semáforo peatonal: invertido al vehicular
+            // Semáforo peatonal: invertido al vehicular.
             if (this.hasPedestrian) {
-                const pedGo = active === "red"; // peatón cruza cuando los coches están en rojo
+                const pedGo = active === "red";
                 if (this._lights.pedRed) this._lights.pedRed.emissiveIntensity = pedGo ? 0.05 : 1.2;
                 if (this._lights.pedGreen) this._lights.pedGreen.emissiveIntensity = pedGo ? 1.2 : 0.05;
             }

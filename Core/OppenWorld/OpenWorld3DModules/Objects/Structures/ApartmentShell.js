@@ -5,7 +5,13 @@ import { ModernProp, WorldObject } from "../WorldObjectModels.js";
 // @ts-ignore
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 // ============================================================
-// APARTMENT SHELL - PUERTAS EN ESQUINA, APERTURA Y COLISIÓN
+// APARTMENT SHELL (CLASE ABSTRACTA) — PUERTAS EN ESQUINA,
+// APERTURA Y COLISIÓN
+// Implementación base de los shells de apartamento/interiores.
+// NO se instancia directamente: se extiende (PlanoApartmentShell,
+// SchoolApartmentShell, LoungeClubShell, ...).
+// Guía completa de implementación: ApartmentShell.GUIDE.md
+// (en este mismo directorio).
 // ============================================================
 
 // ============================================================
@@ -76,6 +82,27 @@ function makeSurfaceTexture(THREE, kind, hexColor, repeatX = 2, repeatY = 2) {
     return tex;
 }
 
+/**
+ * CLASE ABSTRACTA — implementación base de shells de apartamento/interiores.
+ *
+ * No se instancia directamente: `new ApartmentShell(...)` lanza TypeError.
+ * Se crea una subclase con su propio `static config` (dimensiones, estilo,
+ * puertas, eventos) que llama a `super(x, y, { ...options, ...cfg })`.
+ *
+ * Qué provee la base:
+ *  - Muros con vanos cortados automáticamente por las puertas (+ dinteles).
+ *  - Puertas con pivote animado, indicador de interacción y colisión
+ *    (solo las puertas cerradas bloquean el paso).
+ *  - Interacción por proximidad (tecla E) y apertura automática (autoOpen).
+ *  - Sistema de eventos por puerta: doorEvents[{ doorKeyId, action, label,
+ *    once, autoTrigger }] con fallback doorAction.
+ *  - Iluminación por mood, zonas de suelo por style.floorZones.
+ *  - Render idempotente en Three.js y limpieza segura en destroy().
+ *
+ * Guía completa (referencia de config, modelo de puerta, semántica de
+ * eventos, ciclo de vida, errores comunes y plantilla): ver
+ * ApartmentShell.GUIDE.md en este mismo directorio.
+ */
 export class ApartmentShell extends ModernProp {
     static config = {
         width: 14, depth: 10,
@@ -83,7 +110,7 @@ export class ApartmentShell extends ModernProp {
         wallThickness: 0.3,
         doorInteractionRadius: 1.8,
         doorAction: null,
-        doorEvents: [],           // Array de { doorKeyId, action/handler, label, once }
+        doorEvents: [],           // Array de { doorKeyId, action/handler, label, once, autoTrigger }
         lighting: { mood: "warm", intensity: 1.0 },
         style: {
             wallType: "plaster", wallColor: "#efeae2",
@@ -92,10 +119,26 @@ export class ApartmentShell extends ModernProp {
             floorZones: null
         },
         doors: null,
-        autoOpen: true,
+        autoOpen: true,           // apertura visual de la puerta al acercarse
+        // autoTrigger: modo de disparo de doorEvents/doorAction.
+        //   true  (default): el evento se dispara automáticamente al acercarse.
+        //   false: el evento se dispara SOLO manualmente (tecla de interacción).
+        // Se puede fijar por evento, con prioridad sobre el shell:
+        //   { doorKeyId: "entrance", autoTrigger: false, action, label }
+        autoTrigger: true,
     };
 
     constructor(x, y, options = { scale: 1 }) {
+        // Clase abstracta: falla pronto con un mensaje claro si alguien
+        // intenta instanciarla directamente. Debe hacerse vía subclase
+        // (ver ApartmentShell.GUIDE.md).
+        if (new.target === ApartmentShell) {
+            throw new TypeError(
+                "ApartmentShell es una clase abstracta: instancia una subclase " +
+                "(p. ej. PlanoApartmentShell, SchoolApartmentShell o LoungeClubShell) " +
+                "o crea la tuya siguiendo ApartmentShell.GUIDE.md"
+            );
+        }
         const cfg = mergeConfig(ApartmentShell.config, options);
         const { width: w, depth: d } = cfg;
         options.scale = 1
@@ -107,6 +150,7 @@ export class ApartmentShell extends ModernProp {
         this.hasCeiling = cfg.hasCeiling;
         this.doorInteractionRadius = cfg.doorInteractionRadius;
         this.doorAction = cfg.doorAction ?? null;
+        this.autoTrigger = cfg.autoTrigger ?? true;
 
         // Normalizamos doorEvents en un Map por doorKeyId
         const rawEvents = Array.isArray(options.doorEvents)
@@ -460,6 +504,11 @@ export class ApartmentShell extends ModernProp {
                 bestDist = dist;
             }
         }
+        // Distancia a la puerta más cercana. El motor (_updateInteractions)
+        // compara interactionDistance para elegir candidatos; sin este valor
+        // queda Infinity (del constructor de ModernProp) y el objeto nunca
+        // es seleccionable → doorAction/doorEvents jamás se disparan.
+        this._nearestDoorDist = best ? bestDist : Infinity;
         return best;
     }
     _stepDoors(engine, delta = 0.016) {
@@ -468,29 +517,37 @@ export class ApartmentShell extends ModernProp {
         const nearest = playerPos ? this._findNearestDoor(playerPos) : null;
         this._activeDoor = nearest;
         this.isNear = Boolean(nearest);
+        this.interactionDistance = nearest ? this._nearestDoorDist : Infinity;
 
-        // Apertura automática al acercarse
+        // Apertura automática al acercarse (visual — la controla autoOpen)
         if (this.autoOpen && nearest && !nearest.open) {
             nearest.open = true;
             const ev = this._getDoorEvent(nearest);
             const handler = ev?.action ?? ev?.handler ?? ev?.callback ?? null;
-            if (typeof handler === "function" && (!ev.once || ev._firedCount === 0)) {
-                ev._firedCount += 1;
-                handler(this, nearest, {
-                    doorKeyId: nearest.doorKeyId,
-                    id: nearest.id,
-                    isExterior: Boolean(nearest.isExterior),
-                    open: nearest.open,
-                    door: nearest
-                });
-            } else if (typeof this.doorAction === "function") {
-                this.doorAction(this, {
-                    doorKeyId: nearest.doorKeyId,
-                    id: nearest.id,
-                    isExterior: Boolean(nearest.isExterior),
-                    open: nearest.open,
-                    door: nearest
-                });
+            // autoTrigger decide el disparo automático del evento al acercarse
+            // (default: sí). Con autoTrigger:false —fijado por evento o por
+            // shell— el evento se dispara SOLO manualmente (tecla de
+            // interacción → interact()). La puerta aún se abre sola si
+            // autoOpen está activo; solo el evento espera tecla.
+            if (ev?.autoTrigger ?? this.autoTrigger) {
+                if (typeof handler === "function" && (!ev.once || ev._firedCount === 0)) {
+                    ev._firedCount += 1;
+                    handler(this, nearest, {
+                        doorKeyId: nearest.doorKeyId,
+                        id: nearest.id,
+                        isExterior: Boolean(nearest.isExterior),
+                        open: nearest.open,
+                        door: nearest
+                    });
+                } else if (typeof this.doorAction === "function") {
+                    this.doorAction(this, {
+                        doorKeyId: nearest.doorKeyId,
+                        id: nearest.id,
+                        isExterior: Boolean(nearest.isExterior),
+                        open: nearest.open,
+                        door: nearest
+                    });
+                }
             }
         }
 
@@ -517,6 +574,7 @@ export class ApartmentShell extends ModernProp {
         const p = engine ? this._getPlayerPosition(engine) : null;
         this._activeDoor = p ? this._findNearestDoor(p) : null;
         this.isNear = Boolean(this._activeDoor);
+        this.interactionDistance = this._activeDoor ? this._nearestDoorDist : Infinity;
 
         const now = performance.now() / 1000;
         for (const dr of this.doors) {
@@ -541,10 +599,9 @@ export class ApartmentShell extends ModernProp {
         if (this.action) {
             super.update(engine, delta);
         }
+        // Después de super.update (si hay action): la proximidad por puerta
+        // debe mandar sobre la del footprint, así que _stepDoors va al final.
         this._stepDoors(engine, delta);
-        if (this.action) {
-            super.update(engine, delta);
-        }
     }
 
     async interact() {

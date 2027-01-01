@@ -4,6 +4,8 @@ import { AssetPreloader } from "../OppenWorld/OpenWorld3DModules/Characters/Asse
 import { Character, Dialogue, Flow } from "../VisualNovel/VisualNovelModules.js";
 import { CharacterRegistry } from "./CharacterRegistry.js";
 import { SkillModel } from "./SkillModel.js";
+import { createProceduralHumanoid, PROCEDURAL_URL, HUMANOID_ANIMATIONS } from "./ProceduralHumanoid.js";
+import { attachRigid, attachSkinned } from "./HumanoidAttachments.js";
 
 const translate = JSON.parse(localStorage.getItem("translate") ?? "[]");
 
@@ -55,23 +57,26 @@ export class CharacterModel {
             Angry: [],
             Fear: [],
             Happy: [],
-            Normal: [],
-            idle: {
-                down: [], up: [], left: [], right: [],
-                up_left: [], up_right: [], down_left: [], down_right: [],
-            },
-            walk: {
-                down: [], up: [], left: [], right: [],
-                up_left: [], up_right: [], down_left: [], down_right: [],
-            },
-            battle: { down: [], up: [], left: [], right: [] },
-            attack: { down: [], up: [], left: [], right: [] },
-            death: { down: [], up: [], left: [], right: [] },
+            Normal: []
         };
+        this.model3d = {
+            url: "Media/assets/models/dana.glb",
+            animations: {       // estado del CharacterModel -> nombre del clip
+                idle: "idle",
+                walk: "walk",
+                run: "run",
+                feel: "feel",//sentarse
+                lieDown: "lieDown",
+                attack: "attack",
+                battle: "battle",
+                death: "death",
+                sitting: "sitting"
+            }
+        }
 
         /**@type {Object.<string, any>} */
         this.SpritesFrames = {
-            normal: props?.SpritesFrames?.normal ?? 25,            
+            normal: props?.SpritesFrames?.normal ?? 25,
             mainSprite: props?.SpritesFrames?.mainSprite ?? 100
         }
         //estado del personaje
@@ -81,8 +86,12 @@ export class CharacterModel {
         this.y = props?.y ?? 2;
         /**@type {Number} */
         this.speed = props?.speed ?? 6;
+        /**@type {Boolean} Modo correr (lo conmuta la barra espaciadora).
+         * Solo afecta a la animación: walk -> run (si el personaje
+         * tiene ese clip 3D o sprite definido). */
+        this.isRunning = props?.isRunning ?? false;
         /**@type {String} */
-        this.state = props?.state ?? 'idle'; // idle, walk, attack, etc.
+        this.state = props?.state ?? 'idle'; // idle, walk, run, attack, etc.
         /**@type {String} */
         this.direction = props?.direction ?? 'down'; // up, down, left, right
         //**@type {Number} */
@@ -200,6 +209,14 @@ export class CharacterModel {
          */
         this.model3d = props?.model3d ?? null;
 
+        /** Usa el humanoide generado si no hay GLB */
+        this.useProceduralRig = props?.useProceduralRig ?? true;
+        /** @type {import("./ProceduralHumanoid.js").RigOptions} */
+        this.rigOptions = props?.rigOptions ?? {};
+        /** @type {{scene: any, animations: any[]} | null} */
+        this._proceduralCache = null;
+
+
         this.floatingMessage = null;
         this.battle_direction = "left";
 
@@ -242,6 +259,8 @@ export class CharacterModel {
         this.seatPose = null;
         /** @type {any} mueble que está usando */
         this.seatedOn = null;
+        /** @type {Array<{url: string, bone?: string, position?: number[], rotation?: number[], scale?: number}>} */
+        this.attachments = props?.attachments ?? [];
     }
 
     /**
@@ -250,36 +269,35 @@ export class CharacterModel {
      * @returns {boolean}
      */
     Is3DModel() {
-        return this.model3d != null && this.model3d !== "";
+        return this.getModel3DConfig() !== null;
     }
-
     /**
      * Devuelve la configuración normalizada del modelo 3D.
      * @returns {{url: string, height?: number, scale?: number, yOffset?: number, rotationY?: number, animations?: Object.<string, string>, castShadow?: boolean} | null}
      */
     getModel3DConfig() {
         const model = this.model3d;
-        if (!model) return null;
+        if (typeof model === "string" && model.trim()) return { url: model.trim() };
+        if (model && typeof model === "object" && model.url) return { ...model };
 
-        if (typeof model === "string") {
-            const url = model.trim();
-            return url.length > 0 ? { url } : null;
-        }
-
-        if (typeof model === "object" && typeof model.url === "string" && model.url.length > 0) {
-            return { ...model };
-        }
-
-        return null;
+        if (!this.useProceduralRig) return null;
+        const options = { female: this.isFemale, ...this.rigOptions };
+        return {
+            url: `${PROCEDURAL_URL}?${encodeURIComponent(JSON.stringify(options))}`,
+            height: this.height,
+            animations: { ...HUMANOID_ANIMATIONS }
+        };
     }
 
     /**
-     * Asigna (o quita, pasando null) el modelo 3D en tiempo de ejecución.
-     * @param {string | {url: string, height?: number, scale?: number, yOffset?: number, rotationY?: number, animations?: Object.<string, string>, castShadow?: boolean} | null} model3d
+     * @param {string | { url: string; height?: number; scale?: number; yOffset?: number; rotationY?: number; animations?: { [x: string]: string; }; castShadow?: boolean; } | null} model3d
      */
     SetModel3D(model3d) {
         this.model3d = model3d;
+        this._model3dCache = null;
+        this._model3dResolved = false;
     }
+
 
     RegisterWordMapCharacter = async (isFullPerspective = this.isFullPerspective) => {
         if (this.isWordMapRegistered) return;
@@ -298,7 +316,7 @@ export class CharacterModel {
 
         await this.ChargeBasicSprites(isFullPerspective);
 
-       
+
         this.isWordMapRegistered = true;
     }
 
@@ -320,7 +338,7 @@ export class CharacterModel {
     }
 
     ChargeBasicSprites = async (isFullPerspective = false) => {
-       this.ChargeBasicSpritesForVN()
+        this.ChargeBasicSpritesForVN()
     }
 
     isFemale = false
@@ -900,7 +918,33 @@ export class CharacterModel {
     getActiveAnimationName(moving, isBattle = false) {
         if (this._forcedAnim) return this._forcedAnim;
         if (isBattle && this.BattleState) return this.BattleState;
-        return moving ? 'walk' : 'idle';
+        if (!moving) return 'idle';
+        // Modo correr: solo se cambia a "run" si el personaje tiene realmente
+        // esa animación (clip 3D o sprite 2D); si no, se mantiene "walk".
+        if (this.isRunning && this._hasRunAnimation()) return 'run';
+        return 'walk';
+    }
+
+    /**
+     * Indica si el personaje dispone de una animación "run":
+     * - 3D: con el GLB en caché, exige un clip real (el mapeado a "run" en la
+     *   config o cuyo nombre contenga "run"); sin cargar aún, confía en la config.
+     * - 2D: existe sprite "run" en la dirección actual.
+     * @returns {boolean}
+     */
+    _hasRunAnimation() {
+        if (this.Is3DModel()) {
+            const mapped = this.getModel3DConfig()?.animations?.run;
+            const clips = this._model3dCache?.animations ?? [];
+            if (this._model3dCache) {
+                if (mapped && clips.some(c => c?.name === mapped)) return true;
+                return clips.some(
+                    c => typeof c?.name === "string" && c.name.toLowerCase().includes("run")
+                );
+            }
+            return Boolean(mapped);
+        }
+        return Boolean(this.Sprites?.run?.[this.direction]?.length);
     }
 
     /**
@@ -921,6 +965,12 @@ export class CharacterModel {
     async getLoadedModel3D() {
         const cfg = this.getModel3DConfig();
         if (!cfg) return null;
+        if (cfg.url === PROCEDURAL_URL) {
+            this._proceduralCache ??= createProceduralHumanoid({ female: this.isFemale, ...this.rigOptions });
+            this._model3dCache = this._proceduralCache;
+            this._model3dResolved = true;
+            return this._model3dCache;
+        }
 
         // Ya resuelto: devolver inmediatamente
         if (this._model3dResolved && this._model3dCache) {
@@ -941,12 +991,22 @@ export class CharacterModel {
         return entry;
     }
 
-    /**
-     * Lo llama el visual manager justo después de crear la instancia 3D.
-     * @param {any} instance
-     */
     AttachModel3DInstance(instance) {
         this._model3dInstance = instance;
+        this._applyAttachments(instance);
+    }
+
+    async _applyAttachments(instance) {
+        for (const item of this.attachments) {
+            try {
+                const { scene } = await AssetPreloader.load(item.url);
+                if (this._model3dInstance !== instance) return;
+                if (item.bone) attachRigid(instance.root, scene, { ...item, bone: item.bone });
+                else attachSkinned(instance.root, scene);
+            } catch (error) {
+                console.warn(`No se pudo equipar ${item.url}`, error);
+            }
+        }
         this._applyPartVisibility();
     }
 

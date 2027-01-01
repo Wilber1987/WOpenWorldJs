@@ -491,8 +491,7 @@ export class ModernVilla extends WorldObject {
         }
 
         // =============== INDICADORES ===============
-        this._indicator = this._indicatorFunction
-        const indTex = this._indicator(THREE, this.interactionKey);
+        const indTex = this._indicatorFunction(THREE, this.interactionKey);
         const makeIndicator = (x, y, z) => {
             const sp = new THREE.Sprite(new THREE.SpriteMaterial({
                 map: indTex, transparent: true, depthWrite: false, opacity: 0

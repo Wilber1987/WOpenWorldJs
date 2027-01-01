@@ -27,6 +27,8 @@ export class GameEngine3D {
      *   playerWidth?: number,
      *   playerHeight?: number,
      *   moveSpeed?: number,
+     *   runSpeedMultiplier?: number,
+     *   walkSpeedMultiplier?: number,
      *   collisionRadius?: number,
      *   cameraHeight?: number,
      *   cameraRotationSpeed?: number,
@@ -61,6 +63,13 @@ export class GameEngine3D {
         // se congelan teclado/cámara/interacciones SIN detener el loop ni las animaciones.
         this.inputEnabled = true;
         this.keys = new Set();
+        // Modo de movimiento: la barra espaciadora alterna entre caminar y correr.
+        // Se reinicia a "caminando" al entrar a un mapa nuevo (GoToMap).
+        this.isRunning = false;
+        // Flag del toggle: se consume en _update para no duplicar el toggle
+        // cuando canvas y window reciben el mismo keydown (burbujeo).
+        this._runTogglePressed = false;
+        this.runSpeedMultiplier = options.runSpeedMultiplier ?? 2;
         this.lastTime = 0;
         this.rafId = 0;
         this.disposed = false;
@@ -164,7 +173,8 @@ export class GameEngine3D {
         );
         this._interactPressed = false;
         this._interactionLock = null;
-        this.interactKey = (options.interactionKey ?? "e").toLowerCase();
+        this.activeVehicle = null;
+        this.interactKey = (options.interactionKey ?? "E").toLowerCase();
         /**@type {Object.<string, any>?} */
         this.interactionHint = null; // { object, label, key } | null
         //TODDO
@@ -204,9 +214,14 @@ export class GameEngine3D {
 
     /**
      * @param {string} name
-     * @param {{x:number,y:number}} [position]
+     * @param {{x:number,y:number}|number} [position]
+     * @param {number} [yPos]
      */
-    async GoToMap(name, position) {
+    async GoToMap(name, position, yPos) {
+        // Los portales llaman con (mapa, x, y); la vista también puede pasar {x, y}.
+        if (Number.isFinite(position) && Number.isFinite(yPos)) {
+            position = { x: position, y: yPos };
+        }
         const map = this.maps[name];
         const progressEl = html`<p id="loading-progress">Preparando...</p>`
         const loadView = html`<div id="loading-screen" style="
@@ -236,8 +251,28 @@ export class GameEngine3D {
             return;
         }
 
-        // Retirar objetos del mapa anterior.
-        for (const object of this.currentMap?.objects ?? []) {
+        const oldMap = this.currentMap;
+        const vehicle = this.activeVehicle;
+
+        // Desacoplar el vehículo del mapa anterior sin destruirlo: su visual
+        // se añade directamente a la escena y puede seguir usándose en el destino.
+        if (vehicle && oldMap?.objects) {
+            const objects = oldMap.objects;
+            const directIndex = objects.indexOf(vehicle);
+            if (directIndex >= 0) objects.splice(directIndex, 1);
+
+            for (const object of objects) {
+                if (!object.parkedCars?.includes(vehicle)) continue;
+                if (typeof object.removeParkedCar === "function") {
+                    object.removeParkedCar(vehicle);
+                } else {
+                    object.parkedCars.splice(object.parkedCars.indexOf(vehicle), 1);
+                }
+            }
+        }
+
+        // Retirar los demás objetos del mapa anterior.
+        for (const object of oldMap?.objects ?? []) {
             if (object.rendered) {
                 try {
                     object.destroy(this);
@@ -245,6 +280,12 @@ export class GameEngine3D {
                     console.warn("Error destruyendo objeto al cambiar mapa", error);
                 }
             }
+        }
+
+        // El vehículo montado viaja con el piloto y queda como objeto del destino.
+        if (vehicle) {
+            map.objects ??= [];
+            if (!map.objects.includes(vehicle)) map.objects.push(vehicle);
         }
 
         this.currentMap = map;
@@ -266,6 +307,13 @@ export class GameEngine3D {
         this.SelectedCharacter.x = this._clampX(x);
         this.SelectedCharacter.y = this._clampY(y);
 
+        if (vehicle) {
+            const heading = vehicle._freeHeading ?? vehicle.rotation ?? 0;
+            vehicle.setVehiclePosition?.(x, y, heading);
+            vehicle._applyToVisual?.();
+            this._syncRiderToVehicle();
+        }
+
         this.renderer.setMap(map);
 
         this.characters.onMapEntered(map, {
@@ -281,6 +329,9 @@ export class GameEngine3D {
         this.keys.clear();
         this._interactPressed = false;
         this._isActionExecuting = false;
+        // Al entrar a un mapa nuevo se vuelve a modo caminar.
+        this.isRunning = false;
+        this._runTogglePressed = false;
 
         this.renderMapObjects();
     }
@@ -310,7 +361,17 @@ export class GameEngine3D {
         for (const object of this.currentMap.objects ?? []) {
             if (object.rendered) continue;
 
-            object.render(this);
+            try {
+                object.render(this);
+            } catch (error) {
+                // Un objeto con estado inválido (p. ej. arreglos null dejados
+                // por destroy()) no debe tumbar la carga del mapa entero: se
+                // registra el error con nombre/clase y se continúa el resto.
+                const label = object.name ?? object.constructor?.name ?? "?";
+                console.error(`[renderMapObjects] Error renderizando "${label}" en "${this.currentMap.name}":`, error);
+            }
+            // Se marca como procesado incluso si falló: evita reintentos que
+            // duplicarían geometría a cada entrada al mapa.
             object.rendered = true;
             this.renderer.enableShadows();
         }
@@ -339,6 +400,7 @@ export class GameEngine3D {
             this.keys.clear();
             this._interactPressed = false;
             this._rotating = false;
+            this._runTogglePressed = false;
         }
     }
 
@@ -350,6 +412,20 @@ export class GameEngine3D {
     _onKeyDown(event) {
         if (!this.inputEnabled) return;
         const key = event.key.toLowerCase();
+
+        // Barra espaciadora: alterna caminar/correr. Se registra como flag y se
+        // consume en _update (canvas + window disparan el mismo keydown por
+        // burbujeo; el flag evita que el toggle se aplique dos veces).
+        if (key === " " || key === "spacebar") {
+            // @ts-ignore
+            const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName ?? "");
+            if (typing) return;
+            event.preventDefault(); // evita el scroll de página
+            // En batalla _update no se ejecuta; no encolamos el toggle para
+            // que no se aplique de forma inesperada al salir del combate.
+            if (!this.battleSystem?.isActive && !event.repeat) this._runTogglePressed = true;
+            return;
+        }
 
         if (key === this.interactKey || key === "q") {
             // @ts-ignore
@@ -474,6 +550,13 @@ export class GameEngine3D {
         const player = this.SelectedCharacter;
         this.renderer.sunRays.visible = false;
 
+        // Consume el toggle de correr/caminar (Space). Se procesa aquí, no en
+        // keydown, para que canvas + window no lo apliquen dos veces.
+        if (this._runTogglePressed) {
+            this._runTogglePressed = false;
+            this.isRunning = !this.isRunning;
+        }
+
         // Si hay una acción en ejecución o batalla activa,
         // bloqueamos movimiento del mundo.
         const blocked =
@@ -534,8 +617,11 @@ export class GameEngine3D {
             !blocked &&
             !leaderDead;
 
+        // Refleja el modo correr en el jugador para que la animación cambie
+        // de "walk" a "run" (cuando el personaje tenga ese clip/sprite).
+        if (player) player.isRunning = this.isRunning;
+
         if (canMove) {
-            const speed = this.options.moveSpeed ?? player.speed ?? 3;
             const camera = this.renderer.camera;
             camera.updateMatrixWorld(true);
 
@@ -554,32 +640,37 @@ export class GameEngine3D {
             direction.addScaledVector(right, input.x);
             if (direction.lengthSq() > 0) direction.normalize();
 
-            const distance = speed * dt;
-            const dx = direction.x * distance;
-            const dy = direction.z * distance;
-            const nextX = player.x + dx;
-            const nextY = player.y + dy;
+            if (this.activeVehicle) {
+                this.activeVehicle.drive(dt, direction);
+            } else {
+                const baseSpeed = this.options.moveSpeed ?? player.speed ?? 3;
+                // Caminar se reduce ~25%; correr multiplica esa velocidad.
+                const walkSpeed = baseSpeed * (this.options.walkSpeedMultiplier ?? 0.75);
+                const speed = this.isRunning ? walkSpeed * this.runSpeedMultiplier : walkSpeed;
+                const distance = speed * dt;
+                const dx = direction.x * distance;
+                const dy = direction.z * distance;
+                const nextX = player.x + dx;
+                const nextY = player.y + dy;
 
-            // Comprobación por ejes: permite deslizarse junto a paredes.
-            if (this._canOccupy(nextX, player.y)) player.x = nextX;
-            if (this._canOccupy(player.x, nextY)) player.y = nextY;
+                // Comprobación por ejes: permite deslizarse junto a paredes.
+                if (this._canOccupy(nextX, player.y)) player.x = nextX;
+                if (this._canOccupy(player.x, nextY)) player.y = nextY;
 
-            // 🧭 Rumbo en MUNDO para el modelo 3D: mira hacia donde camina,
-            // sin importar hacia dónde apunte la cámara. (Los sprites siguen
-            // usando `player.direction`, relativa a la cámara, aquí abajo.)
-            player.facingYaw = Math.atan2(direction.x, direction.z);
-
-            // Dirección visual relativa a la cámara (sprites 2D).
-            player.direction = this._getCameraRelativeDirection(
-                dx,
-                dy
-            );
+                player.facingYaw = Math.atan2(direction.x, direction.z);
+                player.direction = this._getCameraRelativeDirection(dx, dy);
+            }
+        } else if (this.activeVehicle && !blocked && !leaderDead) {
+            // Sin teclas de movimiento, frena y desacelera hasta detenerse.
+            this.activeVehicle.drive(dt, null);
         }
+
+        if (this.activeVehicle) this._syncRiderToVehicle();
 
         // Para animación:
         // Si está blocked, movingForAnimation será false.
         // Así el jugador no se queda animando "walk" durante una acción.
-        const movingForAnimation = canMove;
+        const movingForAnimation = canMove && !this.activeVehicle;
 
         // La representación del jugador del mundo queda pausada durante batalla.
         // BattleSystem3D muestra su propia instancia GLB; actualizar aquí el player
@@ -609,7 +700,7 @@ export class GameEngine3D {
      * @param {number} x
      * @param {number} y
      */
-    _canOccupy(x, y) {
+    _canOccupy(x, y, ignoreObjects = []) {
         const map = this.currentMap;
         if (!map) return false;
 
@@ -632,7 +723,7 @@ export class GameEngine3D {
             // Paredes y puertas: geometría exacta.
             // Con radio 0 collidesCircle nunca detecta nada, por eso hay un mínimo.
             const bodyRadius = Math.max(effectiveRadius, 0.25);
-            if (map.collidesPrecise?.(x, y, bodyRadius)) return false;
+            if (map.collidesPrecise?.(x, y, bodyRadius, ignoreObjects)) return false;
 
             // Resto de objetos y NPCs: rejilla, como antes.
             if (typeof map.isBlocked === "function") {
@@ -643,7 +734,7 @@ export class GameEngine3D {
 
                 for (let tx = minX; tx <= maxX; tx++) {
                     for (let ty = minY; ty <= maxY; ty++) {
-                        if (map.isBlocked(tx, ty, 1, { skipPrecise: true })) return false;
+                        if (map.isBlocked(tx, ty, 1, { skipPrecise: true, ignoreObjects })) return false;
                     }
                 }
             }
@@ -928,6 +1019,165 @@ export class GameEngine3D {
 
     get isInteracting() { return this._interactionLock !== null; }
 
+    /** Objektos que no deben bloquear al vehículo: él y su contenedor. */
+    _vehicleCollisionExclusions(vehicle) {
+        const ignored = [vehicle];
+        for (const object of this.currentMap?.objects ?? []) {
+            if (object.parkedCars?.includes(vehicle)) ignored.push(object);
+        }
+        return ignored;
+    }
+
+    _syncRiderToVehicle() {
+        const vehicle = this.activeVehicle;
+        const player = this.SelectedCharacter;
+        if (!vehicle || !player) return;
+        const p = vehicle.getVehiclePosition?.() ?? vehicle.worldPos?.();
+        if (!p) return;
+        player.x = p.x;
+        player.y = p.z;
+    }
+
+    /** Velocidad de carrera del personaje, usada también como mínimo del vehículo. */
+    _getRunningSpeed() {
+        const player = this.SelectedCharacter;
+        const baseSpeed = this.options.moveSpeed ?? player?.speed ?? 3;
+        return baseSpeed * (this.options.walkSpeedMultiplier ?? 0.75) * this.runSpeedMultiplier;
+    }
+
+    /** Monta solo si action ausente o devuelve exactamente true. */
+    async mountVehicle(vehicle) {
+
+        const player = this.SelectedCharacter;
+        if (!vehicle?.isVehicle || vehicle.rider || this.activeVehicle || !player) return false;
+
+        if (vehicle.action) {
+            vehicle.use?.();
+            const allowed = await vehicle.action(vehicle, {
+                type: "mount",
+                state: vehicle.getState()
+            });
+            if (allowed !== true) return false;
+        }
+
+        vehicle.rider = player;
+        this.activeVehicle = vehicle;
+        vehicle.onMount?.(player, this);
+
+        const runningSpeed = this._getRunningSpeed();
+        const configuredMin = Number(vehicle.minVehicleSpeed ?? 0);
+        const configuredMax = Number(vehicle.maxVehicleSpeed ?? vehicle.vehicleSpeed);
+        vehicle.minVehicleSpeed = Math.max(
+            Number.isFinite(configuredMin) ? configuredMin : 0,
+            runningSpeed
+        );
+        vehicle.maxVehicleSpeed = Math.max(
+            Number.isFinite(configuredMax) && configuredMax > 0
+                ? configuredMax
+                : runningSpeed + 1,
+            vehicle.minVehicleSpeed + 1
+        );
+        vehicle.vehicleSpeed = vehicle.minVehicleSpeed;
+        vehicle.speed = vehicle.vehicleSpeed;
+
+        this._syncRiderToVehicle();
+
+        // El PJ ya NO se oculta al montar (ocultarlo era comportamiento heredado):
+        // se sienta en el punto de apoyo de la montura y adopta la animación que
+        // ella define ("ride" en el caballo, "feel" en el carro...).
+        player.riderSeatOffset =
+            Number(vehicle.getRiderSeatOffset?.() ?? vehicle.riderSeatOffset ?? 0) || 0;
+        const heading = Number(vehicle._vehicleHeading ?? vehicle.rotation ?? 0);
+        if (Number.isFinite(heading)) player.facingYaw = heading + Math.PI / 2;
+        this._applyRiderAnimation(vehicle, player);
+        return true;
+    }
+
+    /**
+     * Aplica al jugador la animación de jinete que define la montura
+     * (getRiderAnimation()/riderAnimation). Registra en consola la animación
+     * esperada y la encontrada; si el modelo del personaje no trae el clip,
+     * emite un warning y el jugador queda en "idle" hasta que se implemente.
+     * @param {any} vehicle
+     * @param {any} player
+     */
+    _applyRiderAnimation(vehicle, player) {
+        const expected = vehicle.getRiderAnimation?.() ?? vehicle.riderAnimation ?? null;
+        const vehicleName = vehicle.name ?? vehicle.constructor?.name ?? "la montura";
+
+        if (!expected) {
+            console.log(
+                `[Montura] ${vehicleName}: la montura no define animación de jinete → el jugador permanece en "idle".`
+            );
+            player.clearForcedAnimation?.();
+            return;
+        }
+
+        // En sprites 2D solo se fuerza si el personaje tiene ese estado.
+        const is3D = typeof player.Is3DModel === "function" && player.Is3DModel();
+        if (!is3D && typeof player.canPose === "function" && !player.canPose(expected)) {
+            console.warn(
+                `[Montura] ${vehicleName} espera la animación "${expected}", pero el personaje no la implementa → se mantiene en "idle".`
+            );
+            player.clearForcedAnimation?.();
+            return;
+        }
+
+        const manager = player._model3dInstance ?? null;
+        const found = manager?.resolveAnimation?.(expected) ?? null;
+
+        console.log(
+            `[Montura] ${vehicleName} → animación de jinete esperada: "${expected}" | encontrada: ` +
+            (found ? `"${found}"` : "ninguna (fallback: idle)")
+        );
+        if (!found && manager) {
+            console.warn(
+                `[Montura] Falta el clip "${expected}" que define ${vehicleName} en el modelo de ` +
+                `${player.Name ?? "el jugador"}: el jugador usará "idle". Implementa ese clip para esta montura.`
+            );
+        }
+
+        player.playAnimation?.(expected, true);
+    }
+
+    _findDismountPosition(vehicle) {
+        const p = vehicle.getVehiclePosition?.() ?? vehicle.worldPos?.();
+        if (!p) return null;
+
+        // No usar el centro del coche: el piloto debe quedar fuera de su huella.
+        const clearance = Math.hypot(vehicle.w ?? 0, vehicle.h ?? 0) * 0.5 + 0.75;
+        const directions = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+        const radii = [clearance, clearance + 0.75, clearance + 1.5, clearance + 2.25, 8, 11];
+        for (const radius of radii) {
+            for (const [dx, dz] of directions) {
+                const length = Math.hypot(dx, dz) || 1;
+                const x = p.x + dx / length * radius;
+                const z = p.z + dz / length * radius;
+                // No excluir el vehículo: el destino final debe ser transitable para el piloto.
+                if (this._canOccupy(x, z)) return { x, z };
+            }
+        }
+        return null;
+    }
+
+    unmountVehicle(vehicle = this.activeVehicle) {
+        if (!vehicle || vehicle.rider !== this.SelectedCharacter) return false;
+        const destination = this._findDismountPosition(vehicle);
+        if (!destination) return false;
+
+        vehicle.rider = null;
+        this.activeVehicle = null;
+        vehicle.onDismount?.(this.SelectedCharacter, this);
+        this.SelectedCharacter.x = destination.x;
+        this.SelectedCharacter.y = destination.z;
+        // Baja al suelo y recupera su ciclo normal de animación (idle/walk).
+        this.SelectedCharacter.riderSeatOffset = 0;
+        this.SelectedCharacter.clearForcedAnimation?.();
+        this.renderer.setPlayerVisible?.(true);
+        this.renderer.updatePlayer(this.SelectedCharacter);
+        return true;
+    }
+
     /**
      * Ejecuta una interacción de forma exclusiva; el candado se libera al terminar (aunque sea async).
      * Ejecuta una interacción de forma exclusiva; el candado se libera al terminar.
@@ -963,9 +1213,31 @@ export class GameEngine3D {
         let best = null;
         let bestDist = Infinity;
 
-        // 1. Obtener candidatos de objetos y de personajes (NPCs)
-        const objectCandidates = [...(map.objects ?? [])];
-        const characterCandidates = this.characters?.getInteractionCandidates?.() ?? [];
+        // Los portales siguen comprobando la posición del vehículo, pero no
+        // participan en la selección de E: mientras conduce, E baja del vehículo.
+        if (this.activeVehicle) {
+            for (const object of map.objects ?? []) {
+                if (!object.isPortal || !object.rendered) continue;
+                object.update?.(this, dt);
+                if (this.currentMap !== map) {
+                    this._interactPressed = false;
+                    return;
+                }
+            }
+        }
+
+        // Con un vehículo activo, E se reserva para bajarse.
+        const objectCandidates = this.activeVehicle
+            ? [this.activeVehicle]
+            : [...(map.objects ?? [])];
+        if (!this.activeVehicle) {
+            for (const object of map.objects ?? []) {
+                for (const car of object.parkedCars ?? []) objectCandidates.push(car);
+            }
+        }
+        const characterCandidates = this.activeVehicle
+            ? []
+            : (this.characters?.getInteractionCandidates?.() ?? []);
 
         // 2. Iterar sobre TODOS los candidatos
         for (const obj of [...objectCandidates, ...characterCandidates]) {

@@ -33,7 +33,7 @@ import { Alexandra } from "../../App/Characters/AlexandraCharacter.js";
 import { Alisa } from "../../App/Characters/AlisaCharacter.js";
 import { CharacterModel } from "../Core/Common/CharacterModel.js";
 import { Lila } from "../../App/Characters/LilaCharacter.js";
-import { ApartmentShell } from "../Core/OppenWorld/OpenWorld3DModules/Objects/Structures/ApartmentShell.js";
+import { PlanoApartmentShell } from "../Core/OppenWorld/OpenWorld3DModules/Objects/Structures/ModernApartmentShell.js";
 import { oppenWorldEngine } from "../../App/AppCore.js";
 const SIZE = 70;
 
@@ -84,7 +84,8 @@ class DanaModel extends CharacterModel {
         url: "Media/assets/models/dana.glb",
         animations: { // estado del CharacterModel -> nombre del clip
             idle: "Basic 11 (Studio)",
-            walk: "Running 1 (Studio)",
+            walk: "Walking 1 (Studio)",
+            run: "Running 1 (Studio)",
             attack: "Attack",
             battle: "BattleIdle",
             death: "Death"
@@ -766,10 +767,13 @@ function buildInteriors(map) {
     const place = (p) => map.place(p);
     const X = (dx) => baseX + dx, Y = (dy) => baseY + dy;
 
-    place(new ApartmentShell(baseX, baseY, {
-        width: 24, depth: 20, cols: 4, rows: 3,
+    // ApartmentShell es una clase abstracta: se instancia PlanoApartmentShell
+    // (subclase concreta). hasFurnishings:false conserva el comportamiento del
+    // demo, que coloca sus propios muebles.
+    place(new PlanoApartmentShell(baseX, baseY, {
+        width: 24, depth: 20,
         humanHeight: 1.8, wallHeight: 3.0, wallThickness: 0.22,
-        doorWidth: 1.8, doorHeight: 2.4, seed: 7000
+        doorHeight: 2.4, seed: 7000, hasFurnishings: false
     }));
 
     // Dormitorio

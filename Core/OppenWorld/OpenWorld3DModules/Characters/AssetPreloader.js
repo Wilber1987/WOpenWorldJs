@@ -2,7 +2,7 @@
 import { GLTFLoader } from "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js";
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 import { getGltfPromise } from "./GLTFSharedCache.js";
-
+import { createProceduralHumanoid, PROCEDURAL_URL } from "../../../Common/ProceduralHumanoid.js";
 /**
  * Cargador global y caché de modelos GLB.
  * Se usa ANTES de iniciar el juego para evitar cuadros negros.
@@ -23,8 +23,14 @@ export class AssetPreloader {
     static async load(url) {
         let entry = this.entries.get(url);
         if (entry) return entry;
-
-        const gltf = await getGltfPromise(url, async () => {            
+        if (url.startsWith(PROCEDURAL_URL)) {
+            const options = JSON.parse(decodeURIComponent(url.split("?")[1] ?? "%7B%7D"));
+            const model = createProceduralHumanoid(options);
+            entry = { ...model, gltf: model, ready: true };
+            this.entries.set(url, entry);
+            return entry;
+        }
+        const gltf = await getGltfPromise(url, async () => {
             this.loader ??= new GLTFLoader();
             return this.loader;
         });

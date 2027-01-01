@@ -55,6 +55,7 @@ function loadSkeletonClone() {
 const ANIMATION_ALIASES = {
     idle: ["idle", "stand", "standing", "breathing", "wait", "quieto", "espera"],
     walk: ["walk", "walking", "run", "running", "move", "move_forward", "caminar", "correr"],
+    run: ["run", "running", "jog", "sprint", "correr"],
     attack: ["attack", "attack_1", "hit", "slash", "swing", "atacar"],
     battle: ["battle", "combat", "fight", "battle_idle", "combat_idle"],
     death: ["death", "die", "dying", "dead", "morir"],
@@ -112,6 +113,7 @@ export class Model3DInstance {
         // se usa el de reposo ("idle") en lugar de dejar el anterior en bucle.
         if (!clipName && state !== "idle") {
             clipName = this._resolveClipName("idle");
+            this._warnMissingAnimation(state, clipName);
         }
 
         if (!clipName) {
@@ -163,11 +165,40 @@ export class Model3DInstance {
         return this._resolveClipName(state) != null;
     }
 
+    /**
+     * Resuelve el clip real que sonaría el estado pedido (mapping → aliases →
+     * nombre exacto → coincidencia parcial) SIN reproducirlo. Lo usa el motor
+     * al montar para registrar la animación esperada vs. la encontrada.
+     * @param {string} state
+     * @returns {string | null} nombre del clip, o null si el modelo no lo trae
+     */
+    resolveAnimation(state) {
+        return this._resolveClipName(state);
+    }
+
     /** Duración en segundos del clip asociado al estado (0 si no existe). */
     getStateDuration(state) {
         const name = this._resolveClipName(state);
         const action = name ? this.actions.get(name) : null;
         return action?.getClip?.().duration ?? 0;
+    }
+
+    /**
+     * Registra una sola vez por estado que el modelo no trae el clip pedido y
+     * se usará el de reposo como fallback, para saber qué animaciones faltan
+     * por implementar (p. ej. "ride" al montar un caballo).
+     * @param {string} state
+     * @param {string | null} fallbackClip
+     */
+    _warnMissingAnimation(state, fallbackClip) {
+        this._missingAnimationWarned ??= new Set();
+        if (this._missingAnimationWarned.has(state)) return;
+        this._missingAnimationWarned.add(state);
+        console.warn(
+            `[Model3D] El modelo no tiene animación "${state}"` +
+            (fallbackClip ? `: se usará "${fallbackClip}" (idle) como fallback.` : ".") +
+            ` Implementa el clip "${state}" para este estado.`
+        );
     }
 
     /**

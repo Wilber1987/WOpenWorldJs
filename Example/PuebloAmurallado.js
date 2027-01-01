@@ -412,7 +412,7 @@ function buildPuebloAmurallado(map) {
 //#endregion
 //#region REGISTRO DE MAPAS + PORTALES (patrón verificado del motor)
 export const WORLD_MAPS = [
-    { id: "PuebloAmurallado", label: "Pueblo Amurallado", color: 0x8a7a62, bg: "#5b8a4a", build: buildPuebloAmurallado }
+    { id: "PuebloAmurallado", label: "Pueblo Amurallado", color: 0x8a7a62, bg: "#5b8a4a", build: buildPuebloAmurallado, horizon: { biome: "medieval" } }
 ];
 
 export const WORLD_MAP_NAME = WORLD_MAPS[0].id;
@@ -446,7 +446,8 @@ export function createWorldMap(id = WORLD_MAP_NAME, opts = {}) {
 
     const map = new GameMap(def.id, SIZE, SIZE, {
         spawnX: WORLD_SPAWN.x, spawnY: WORLD_SPAWN.y,
-        bgColor: def.bg, NPCs: opts.NPCsByMap?.[def.id] ?? []
+        bgColor: def.bg, NPCs: opts.NPCsByMap?.[def.id] ?? [],
+        horizon: def.horizon ?? null
     });
 
     def.build(map);

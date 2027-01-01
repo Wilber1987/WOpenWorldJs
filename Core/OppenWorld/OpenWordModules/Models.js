@@ -81,6 +81,11 @@ export class GameMap {
                 ...environment.lighting
             }
         };
+
+        // Horizonte opcional para mapas abiertos. Si es null, se conserva el
+        // comportamiento anterior y no se crea terreno ni siluetas adicionales.
+        this.horizon = opts.horizon ? { ...opts.horizon } : null;
+
         /**
          * @type {WorldObject[]}
          */
@@ -150,6 +155,7 @@ export class GameMap {
                 },
                 lighting: { ...this.environment.lighting },
             },
+            horizon: this.horizon ? { ...this.horizon } : null,
             spawn: {
                 x: this.spawnX,
                 y: this.spawnY
@@ -210,12 +216,17 @@ export class GameMap {
      * @param {number} ty
      * @param {number} scale
      */
-    isBlocked(tx, ty, scale = 1, { skipPrecise = false } = {}) {
+    isBlocked(tx, ty, scale = 1, { skipPrecise = false, ignoreObjects = [] } = {}) {
         if (tx < 0 || ty < 0 || tx >= this.w || ty >= this.h) return true;
 
-        // 1. Objetos bloqueantes.
-        for (const o of this.objects) {
+        // Objects bloqueantes, incluidos los coches contenidos en un ParkingLot.
+        const objects = [
+            ...this.objects,
+            ...this.objects.flatMap(o => o.parkedCars ?? [])
+        ];
+        for (const o of objects) {
             if (skipPrecise && o.usesPreciseCollision) continue;
+            if (ignoreObjects.includes(o)) continue;
             if (o.occupies(tx, ty)) return true;
         }
 
@@ -258,9 +269,9 @@ export class GameMap {
         return false;
     }
 
-    collidesPrecise(x, y, radius) {
+    collidesPrecise(x, y, radius, ignoreObjects = []) {
         return this.objects.some(
-            o => o.usesPreciseCollision && o.collidesCircle(x, y, radius)
+            o => !ignoreObjects.includes(o) && o.usesPreciseCollision && o.collidesCircle(x, y, radius)
         );
     }
 
@@ -304,9 +315,8 @@ export class GameMap {
             const randomPos = this._findRandomUnblockedPosition();
             npc.x = randomPos.x;
             npc.y = randomPos.y;
-        }
-        npc.ChargeBasicSprites()
-        this.NPCs.push(npc);
+        } 
+        this.NPCs.push(npc)       
     }
 
     /**

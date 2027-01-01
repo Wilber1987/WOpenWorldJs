@@ -222,11 +222,17 @@ class OpenWorldEngineView extends HTMLElement {
                     time.season === 'Autumn' ? '🍂' :
                         time.season === 'Winter' ? '❄️' : '🌿';
 
+        // Estado de movimiento: correr / caminar (lo conmuta la barra espaciadora).
+        const isRunning = Boolean(engine.isRunning);
+        const moveIcon = isRunning ? '🏃' : '🚶';
+        const moveLabel = isRunning ? 'Corriendo' : 'Caminando';
+
         const lines = [
             `<div class="stat-line"><span class="stat-icon">📍</span><b>${map?.name ?? '---'}</b></div>`,
             `<div class="stat-line"><span class="stat-icon">${periodIcon}</span>${hourStr}</div>`,
             `<div class="stat-line"><span class="stat-icon">📅</span>Día ${time.day} · ${time.weekDay ?? '?'}</div>`,
-            `<div class="stat-line"><span class="stat-icon">${seasonIcon}</span>${time.season ?? '?'}</div>`
+            `<div class="stat-line"><span class="stat-icon">${seasonIcon}</span>${time.season ?? '?'}</div>`,
+            `<div class="stat-line"><span class="stat-icon">${moveIcon}</span>${moveLabel} <span class="muted">[Espacio]</span></div>`
         ];
 
         if (player) {

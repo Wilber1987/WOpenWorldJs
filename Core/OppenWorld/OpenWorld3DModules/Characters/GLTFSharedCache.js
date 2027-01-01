@@ -1,5 +1,7 @@
 //@ts-check
 
+import { loadProceduralGltf, PROCEDURAL_URL } from "../../../Common/ProceduralHumanoid.js";
+
 /**
  * Caché GLOBAL de promesas de glTF/GLB.
  * Garantiza UNA sola petición de red por URL durante toda la sesión,
@@ -13,6 +15,7 @@ const gltfPromises = new Map(); // url -> Promise<gltf>
  * @returns {Promise<any>} El gltf crudo ({ scene, animations, ... })
  */
 export function getGltfPromise(url, loaderProvider) {
+    if (url.startsWith(PROCEDURAL_URL)) return loadProceduralGltf(url);
     let p = gltfPromises.get(url);
 
     if (!p) {
