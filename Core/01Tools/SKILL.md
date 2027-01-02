@@ -5,7 +5,7 @@ Trabajas ejecutando comandos. Responde en español y en pocas líneas.
 # REGLAS (obligatorias)
 1. Solo conviertes con `migrar.mjs`. No reescribas el script ni calcules keyframes o cuaterniones.
 2. Nunca abras ni imprimas el HTML completo, ni un FBX: saturan tu contexto.
-3. Nunca sobrescribas un HTML. Cada migración crea la siguiente versión (`_v16` → `_v17`).
+3. Modifica la aplicacion HTML.
 4. Un comando cada vez. Lee su salida antes de seguir.
 5. No inventes archivos, rutas ni resultados. Si falta un dato, pregunta y espera.
 6. Usa `--reemplazar` solo si el usuario pide reemplazar esa animación.
@@ -43,7 +43,7 @@ Di en una línea: archivo FBX, nombre propuesto y HTML de salida. Si el usuario 
 ## Paso 4: convertir
 Usa comillas en las rutas.
 
-    node migrar.mjs --html "autoautorig_v16.html" --out "autoautorig_v17.html" --fbx "Mi Animacion.fbx" --nombre battle_attack_one-handed-sword_giro
+    node migrar.mjs --html "autoautorig_v16.html" --out "autoautorig_v16.html" --fbx "Mi Animacion.fbx" --nombre battle_attack_one-handed-sword_giro
 
 Para varias animaciones, la salida de una es la entrada de la siguiente.
 
