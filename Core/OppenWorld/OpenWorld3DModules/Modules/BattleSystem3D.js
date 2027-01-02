@@ -575,14 +575,21 @@ export class BattleSystem3D {
      */
     async _createActor(character, token = this._battleToken) {
         const manager = this.renderer.model3d;
-        const config = manager.normalizeConfig(character.model3d);
+        // getModel3DConfig() incluye el rig procedural (si no hay GLB) y la altura
+        // del personaje; normalizar character.model3d crudo la omitiría.
+        const config = manager.normalizeConfig(character.getModel3DConfig?.() ?? character.model3d);
         if (!config?.url) {
             this._emit("onMissingModel", { character, reason: "missing-model3d-url" });
             return null;
         }
         let instance;
         try {
-            instance = await manager.create(character, { height: config.height ?? this.battleOptions.characterHeight ?? 1.8 });
+            // Mismo criterio que el mundo abierto: altura explícita del modelo >
+            // altura del personaje (1.8 mujeres / 2 hombres / custom) > opción de
+            // batalla > 1.8. Antes se usaba siempre 1.8 y hombres y mujeres
+            // se veían del mismo tamaño.
+            const height = config.height ?? character.height ?? character.Height ?? this.battleOptions.characterHeight ?? 1.8;
+            instance = await manager.create(character, { height });
         } catch (error) {
             console.warn(`[BattleSystem3D] No se pudo cargar el modelo de ${character?.Name}:`, error);
             this._emit("onMissingModel", { character, reason: "load-failed", error });
@@ -824,6 +831,8 @@ export class BattleSystem3D {
         const melee = this._isMelee(skill) && !support && !!faceTarget;
         const clipDuration = actor?.getStateDuration(stateName) ?? 0;
         const attackDuration = Number(skill.animationDuration ?? (clipDuration > 0 ? clipDuration : 0.8));
+        // Multi-hit: el daño se divide en `hits` impactos que aparecen cada attackDuration/hits segundos.
+        const hits = Math.max(1, Math.floor(Number(skill.hits ?? 1)) || 1);
 
         this.pendingAction = {
             user, skill, targets, target: faceTarget ?? primary, actor, targetActor, stateName, melee, support,
@@ -831,10 +840,11 @@ export class BattleSystem3D {
             elapsed: 0, attackElapsed: 0, recoverElapsed: 0,
             attackDuration: Math.max(0.2, attackDuration),
             hitAt: Math.min(0.95, Math.max(0.05, Number(skill.hitTime ?? 0.5))),
+            hits, hitsDone: 0, hitInterval: Math.max(0.05, attackDuration / hits), hitTotals: [],
             applied: false, attackStarted: false,
             home: (user._battlePosition ?? actor?.root.position ?? new this.THREE.Vector3()).clone()
         };
-        if (melee) this._setActorState(user, "walk");
+        if (melee) this._setActorState(user, "run");
         this._log(`${user.Name ?? "Combatiente"} usa ${skill.name ?? "un ataque"}.`);
         this._emit("onAction", { user, skill, targets });
         this._renderInteractionMenu();
@@ -886,9 +896,12 @@ export class BattleSystem3D {
                 if (!a.attackStarted) beginAttack();
                 a.attackElapsed += dt;
                 if (root && targetPos) face(targetPos);
-                if (!a.applied && a.attackElapsed >= a.attackDuration * a.hitAt) this._applyDamage(a);
-                if (a.attackElapsed >= a.attackDuration) {
-                    if (!a.applied) this._applyDamage(a);
+                // El primer golpe cae en attackDuration*hitAt (como antes); cada golpe
+                // siguiente aparece cada hitInterval = attackDuration/hits.
+                const firstHitAt = a.attackDuration * a.hitAt;
+                if (a.hitsDone < a.hits && a.attackElapsed >= firstHitAt + a.hitsDone * a.hitInterval) this._applyDamage(a);
+                const lastHitAt = firstHitAt + (a.hits - 1) * a.hitInterval;
+                if (a.hitsDone >= a.hits && a.attackElapsed >= Math.max(a.attackDuration, lastHitAt)) {
                     if (a.melee && root) {
                         a.phase = "return";
                         this._setActorState(a.user, "walk");
@@ -959,30 +972,48 @@ export class BattleSystem3D {
     }
 
     /**
-     * @param {{ user?: any; skill?: any; targets?: any; target?: any; actor?: any; targetActor?: any; stateName?: any; melee?: boolean; support?: any; phase?: string; elapsed?: number; attackElapsed?: number; recoverElapsed?: number; attackDuration?: number; hitAt?: number; applied?: any; attackStarted?: boolean; home?: any; }} action
+     * Aplica UN golpe de la habilidad a todos los objetivos. Con `hits > 1` el daño total
+     * (calculado una sola vez en el primer golpe) se reparte en trozos enteros que suman el total;
+     * cada llamada muestra un impacto con su número.
+     * @param {{ user?: any; skill?: any; targets?: any; target?: any; actor?: any; targetActor?: any; stateName?: any; melee?: boolean; support?: any; phase?: string; elapsed?: number; attackElapsed?: number; recoverElapsed?: number; attackDuration?: number; hitAt?: number; hits?: number; hitsDone?: number; hitInterval?: number; hitTotals?: any[]; applied?: any; attackStarted?: boolean; home?: any; }} action
      */
     _applyDamage(action) {
-        if (action.support) return this._applySupport(action);
+        // Soporte: se aplica una sola vez (no reparte daño) y se cierran los hits de una.
+        if (action.support) {
+            action.hitsDone = action.hits ?? 1;
+            return this._applySupport(action);
+        }
         const { user, skill, targets } = action;
-        action.applied = true;
+        const hits = Math.max(1, Number(action.hits ?? 1));
+        const hitIndex = action.hitsDone;
+        const isLastHit = hitIndex + 1 >= hits;
         targets.forEach((/** @type {any} */ target, /** @type {number} */ index) => {
             if (isDead(target)) return;
-            let damage = 0;
-            try {
-                // `excute` aplica el cooldown de la habilidad: solo se llama una vez; el resto de
-                // objetivos usan la fórmula directa para que no reciban 0 por el cooldown.
-                if (index > 0 && typeof skill.calculateDamage === "function") damage = Number(skill.calculateDamage(user, target) || 0);
-                else if (typeof skill.excute === "function") damage = Number(skill.excute(user, target) || 0);
-                else if (typeof skill.execute === "function") damage = Number(skill.execute(user, target) || 0);
-                else damage = Math.max(1, Number(user.Stats.strength || 1));
-            } catch (error) {
-                this._log(`No se pudo ejecutar ${skill.name ?? "la habilidad"}: ${error.message}`);
-                return;
+            // El daño total se calcula UNA vez (en el primer golpe); los siguientes hits solo lo reparten.
+            let total = Number(action.hitTotals[index] ?? 0);
+            if (hitIndex === 0) {
+                try {
+                    // `excute` aplica el cooldown de la habilidad: solo se llama una vez; el resto de
+                    // objetivos usan la fórmula directa para que no reciban 0 por el cooldown.
+                    if (index > 0 && typeof skill.calculateDamage === "function") total = Number(skill.calculateDamage(user, target) || 0);
+                    else if (typeof skill.excute === "function") total = Number(skill.excute(user, target) || 0);
+                    else if (typeof skill.execute === "function") total = Number(skill.execute(user, target) || 0);
+                    else total = Math.max(1, Number(user.Stats.strength || 1));
+                } catch (error) {
+                    this._log(`No se pudo ejecutar ${skill.name ?? "la habilidad"}: ${error.message}`);
+                    return;
+                }
+                action.hitTotals[index] = total;
             }
-            if (damage <= 0) return;
-            target.Stats.hp = Math.max(0, target.Stats.hp - damage);
-            this._spawnImpact(target, damage, target.Stats.hp <= 0);
-            this._log(`${user.Name ?? "Combatiente"} usa ${skill.name ?? "una habilidad"} contra ${target.Name ?? "objetivo"}: ${damage} de daño.`);
+            if (total <= 0) return;
+            // Trozo entero de este golpe: la suma de todos los trozos es exactamente el total.
+            const chunk = Math.round(total * (hitIndex + 1) / hits) - Math.round(total * hitIndex / hits);
+            if (chunk <= 0) return;
+            target.Stats.hp = Math.max(0, target.Stats.hp - chunk);
+            this._spawnImpact(target, chunk, target.Stats.hp <= 0);
+            if (isLastHit) {
+                this._log(`${user.Name ?? "Combatiente"} usa ${skill.name ?? "una habilidad"} contra ${target.Name ?? "objetivo"}: ${total} de daño${hits > 1 ? ` en ${hits} golpes` : ""}.`);
+            }
             if (target.Stats.hp <= 0) {
                 target.BattleState = "death";
                 this._setActorState(target, "death");
@@ -995,8 +1026,9 @@ export class BattleSystem3D {
                     this._reactions.push({ character: target, t: Math.max(0.35, inst.getStateDuration("hit")) });
                 }
             }
-            this._emit("onDamage", { user, target, skill, damage, hp: target.Stats.hp });
+            this._emit("onDamage", { user, target, skill, damage: chunk, hp: target.Stats.hp });
         });
+        action.hitsDone++;
         this._renderInteractionMenu();
     }
 

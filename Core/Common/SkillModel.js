@@ -39,6 +39,14 @@ export class SkillModel {
         this.cooldown = props.cooldown ?? 0;
 
         /**
+         * Número de golpes/impactos que muestra la animación de daño. El daño calculado se
+         * reparte entre todos los hits y cada impacto aparece cada `animationDuration / hits`
+         * segundos. Por defecto 1 (un solo impacto, comportamiento anterior).
+         * @type {Number}
+         */
+        this.hits = props.hits ?? 1;
+
+        /**
          * Objetivos que hay que marcar. Si hay menos combatientes válidos, basta con marcarlos todos
          * (75 con 2 enemigos = 2). `-1` = habilidad en ÁREA: se señala a uno y afecta a todos.
          * @type {Number}

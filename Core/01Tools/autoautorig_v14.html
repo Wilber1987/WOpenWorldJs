@@ -1832,49 +1832,23 @@ $("save").onclick = async () => {
   if ($("weights").checked) { $("weights").checked = false; $("weights").onchange(); }
   result.group.traverse(o => { if (o.isSkinnedMesh) { o.skeleton.pose(); o.geometry.deleteAttribute("color"); } });
   let exportClips = baked, fxNode = null;
-  if ($("fxglb").checked && (!fxData || fxName !== $("anim").value || fxDur !== duration)) { fxData = buildFX($("anim").value, duration); fxName = $("anim").value; fxDur = duration; }
   const fxWas = fxPoints.parent === result.group;
   if (fxWas) { result.group.remove(fxPoints); result.group.remove(fxSlash); }
-  if ($("fxglb").checked && fxData && (fxData.parts.length || fxData.streak.length)) {
+  if ($("fxglb").checked) {
     fxNode = new THREE.Group(); fxNode.name = "fx";
-    const tracks = [];
-    fxData.parts.forEach((p, i) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(p.s * 0.1, p.s * 0.1), new THREE.MeshBasicMaterial({ color: new THREE.Color(p.col[0], p.col[1], p.col[2]), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-      m.name = "fx_p" + i;
-      const steps = Math.max(2, Math.round(p.life * 15)), times = [], pv = [], sv = [];
-      for (let k = 0; k <= steps; k++) {
-        const tt = Math.min(p.t0 + p.life * k / steps, duration);
-        if (k && tt <= times[times.length - 1]) continue;
-        times.push(tt);
-        const a2 = tt - p.t0;
-        pv.push(p.p0[0] + p.v[0] * a2, p.p0[1] + p.v[1] * a2 - 0.4 * a2 * a2, p.p0[2] + p.v[2] * a2);
-        const s = Math.sin(Math.PI * k / steps); sv.push(s, s, s);
-      }
-      if (times.length > 1) {
-        tracks.push(new THREE.VectorKeyframeTrack(m.name + ".position", times, pv));
-        tracks.push(new THREE.VectorKeyframeTrack(m.name + ".scale", times, sv));
-        fxNode.add(m);
-      }
+    const conFX = [];
+    // Los FX van dentro del mismo clip que mueve los huesos
+    exportClips = baked.map(clip => {
+      const data = buildFX(clip.name, clip.duration);
+      if (!data) return clip;
+      const { nodes, tracks } = fxExport(data, clip.name, clip.duration);
+      if (!tracks.length) return clip;
+      fxNode.add(...nodes); conFX.push(clip.name);
+      return new THREE.AnimationClip(clip.name, clip.duration, [...clip.tracks, ...tracks]);
     });
-    fxData.streak.forEach((s, i) => {
-      s.segments.forEach((seg, j) => {
-        const m = seg.mesh.clone(); m.name = "fx_s" + i + "_" + j; m.material = seg.mesh.material.clone(); m.material.opacity = 0.92; m.visible = true; m.scale.set(1, 0.001, 1);
-        const steps = Math.max(2, Math.round(seg.life * 30)), times = [], sv = [];
-        if (seg.t0 > 0) { times.push(0); sv.push(1, 0.001, 1); }
-        for (let k = 0; k <= steps; k++) {
-          const tt = Math.min(seg.t0 + seg.life * k / steps, duration);
-          if (times.length && tt <= times[times.length - 1]) continue;
-          times.push(tt);
-          sv.push(1, Math.max(0.001, 1 - (tt - seg.t0) / seg.life), 1);
-        }
-        if (times.length > 1) { tracks.push(new THREE.VectorKeyframeTrack(m.name + ".scale", times, sv)); fxNode.add(m); }
-      });
-    });
-    if (fxNode.children.length) {
-      result.group.add(fxNode);
-      result.group.userData.fx = { tipo: fxData.tipo, duracion: +duration.toFixed(3), particulas: fxNode.children.length };
-      exportClips = [...baked, new THREE.AnimationClip("fx", duration, tracks)];
-    }
+    fxData = null; fxName = null;
+    result.group.traverse(o => { if (o.isSkinnedMesh) o.skeleton.pose(); });
+    if (conFX.length) { result.group.add(fxNode); result.group.userData.fx = { animaciones: conFX }; }
   }
   const data = await new GLTFExporter().parseAsync(result.group, { binary: true, animations: exportClips });
   if (fxNode) { result.group.remove(fxNode); delete result.group.userData.fx; }
@@ -2268,6 +2242,110 @@ function buildFX(name, dur) {
   return data;
 }
 
+function fxMagicState(d, t, dur) {
+  const env = fxClamp(t / 0.25) * fxClamp((dur - t) / 0.35), charge = fxClamp(t / d.cast), after = t - d.cast;
+  const boom = after < 0 ? 0 : Math.exp(-after * 7), flick = 0.9 + 0.1 * Math.sin(t * 47), size = d.area ? 2 : 1.35;
+  const orb = after < 0 ? charge * charge : Math.exp(-after * 4);
+  const w = fxClamp(after / 0.45), spread = 1 - Math.pow(1 - w, 3), ringA = after < 0 ? 0 : 1 - w;
+  return { p: d.focus[Math.min(d.focus.length - 1, Math.round(t / d.step))], spin: t * 1.1,
+    circle: [size * (0.6 + 0.4 * fxClamp(t / 0.3)) * (1 + boom * 0.08), env * (0.75 + boom)],
+    ground: [size * 1.15, env * (0.2 + 0.25 * charge + boom * 0.5)],
+    halo: [(0.15 + 0.55 * orb + boom * 0.6) * flick, env * (orb * 0.8 + boom)],
+    core: [(0.05 + 0.22 * orb + boom * 0.25) * flick, env * (orb + boom)],
+    ring: [0.2 + spread * 1.1, ringA], wave: [0.3 + spread * size * 1.6, ringA] };
+}
+// glTF no tiene shaders ni opacidad animada: la textura da el degradado y se animan escala y morph targets
+const fxRibbonTex = (() => {
+  const c = document.createElement("canvas"); c.width = c.height = 128;
+  const g = c.getContext("2d"), img = g.createImageData(128, 128), sm = (a, b, x) => { const u = fxClamp((x - a) / (b - a)); return u * u * (3 - 2 * u); };
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+    const age = x / 127, v = 1 - y / 127, edge = sm(.78, .96, v) * (1 - sm(.97, 1, v)), white = edge * (1 - age * .7);
+    const alpha = (Math.pow(v, 2.5) * .7 * (.75 + .25 * Math.sin(v * 55 + Math.sin(age * 9) * 3)) + edge) * sm(age * .75, age * .75 + .25, v) * Math.pow(1 - age, 1.7);
+    const rgb = [.08 + .27 * v, .25 + .6 * v, 1].map(k => 255 * (k + (1 - k) * white));
+    img.data.set([...rgb, 255 * fxClamp(alpha * 1.3)], (y * 128 + x) * 4);
+  }
+  g.putImageData(img, 0, 0);
+  return new THREE.CanvasTexture(c);
+})();
+function fxExport(data, name, dur) {
+  const nodes = [], tracks = [], id = "fx_" + name.replace(/\W/g, "_") + "_";
+  const material = (map, extra) => { const m = new THREE.MeshBasicMaterial({ ...fxAdd, map, ...extra }); m.userData.additive = true; return m; };
+  const frames = fps => { const n = Math.max(2, Math.ceil(dur * fps) + 1); return Array.from({ length: n }, (_, i) => dur * i / (n - 1)); };
+  // Malla que cambia de forma: un morph target por cuadro; en reposo es invisible
+  const morph = (label, times, shape, uv, index, mat, color) => {
+    const geo = new THREE.BufferGeometry(), count = uv.length / 2;
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(count * 3), 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    if (color) geo.setAttribute("color", new THREE.Float32BufferAttribute(color, 3));
+    geo.setIndex(index);
+    geo.morphTargetsRelative = true;
+    geo.morphAttributes.position = times.map(t => new THREE.Float32BufferAttribute(shape(t), 3));
+    const mesh = new THREE.Mesh(geo, mat); mesh.name = id + label; nodes.push(mesh);
+    const n = times.length, weights = new Float32Array(n * n);
+    for (let i = 0; i < n; i++) weights[i * n + i] = 1;
+    tracks.push(new THREE.NumberKeyframeTrack(mesh.name + ".morphTargetInfluences", times, weights));
+  };
+
+  const STEPS = 24, uv = [], index = [];
+  for (let i = 0; i <= STEPS; i++) uv.push(i / STEPS, 0, i / STEPS, 1);
+  for (let i = 0; i < STEPS; i++) { const a = i * 2; index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+  data.trails.forEach((tr, h) => morph("trail" + h, frames(30), t => {
+    const out = [], last = tr.path.length - 1;
+    for (let i = 0; i <= STEPS; i++) {
+      const f = Math.round(Math.max(0, Math.min(last, (t - FX_TAIL * i / STEPS) / data.step)));
+      const q = tr.path[f], w = tr.power[f];
+      out.push(...q.tip.clone().lerp(q.base, w).toArray(), ...q.tip.toArray());
+    }
+    return out;
+  }, uv, index, material(fxRibbonTex)));
+
+  const skip = Math.max(1, Math.ceil(data.parts.length / 220)), parts = data.parts.filter((_, i) => i % skip === 0);
+  if (parts.length) {
+    const puv = [], pidx = [], col = [];
+    parts.forEach((p, i) => {
+      for (let q = 0; q < 2; q++) { const o = i * 8 + q * 4; puv.push(0, 0, 1, 0, 0, 1, 1, 1); pidx.push(o, o + 1, o + 2, o + 2, o + 1, o + 3); }
+      for (let v = 0; v < 8; v++) col.push(...p.col);
+    });
+    morph("particles", frames(20), t => {
+      const out = [];
+      for (const p of parts) {
+        const a = Math.max(0, Math.min(p.life, t - p.t0)), u = a / p.life;
+        const size = p.s * 0.085 * Math.min(1, u * 6) * (1 - u);
+        const x = p.p0[0] + p.v[0] * a, y = p.p0[1] + p.v[1] * a - 0.4 * a * a, z = p.p0[2] + p.v[2] * a;
+        for (const [dx, dz] of [[size, 0], [0, size]])
+          out.push(x - dx, y - size, z - dz, x + dx, y - size, z + dz, x - dx, y + size, z - dz, x + dx, y + size, z + dz);
+      }
+      return out;
+    }, puv, pidx, material(fxGlowTex, { vertexColors: true }), col);
+  }
+
+  if (data.tipo === "magic") {
+    const times = frames(30), states = times.map(t => fxMagicState(data, t, dur));
+    const plane = new THREE.PlaneGeometry(1, 1), flatQ = new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), -Math.PI / 2);
+    const color = data.area ? [1, 0.62, 0.18] : [0.62, 0.38, 1];
+    const layers = { circle: [fxCircleTex, true, 0.008], ground: [fxGlowTex, true, 0.006], wave: [fxRingTex, true, 0.012],
+      halo: [fxGlowTex], core: [fxGlowTex, false, null, true], ring: [fxRingTex] };
+    for (const [key, [map, flat, y, white]] of Object.entries(layers)) {
+      const node = new THREE.Group(); node.name = id + key; node.scale.setScalar(1e-4);
+      const mat = material(map, { color: new THREE.Color(...(white ? [1, 1, 1] : color)) });
+      // Los brillos usan tres planos cruzados para verse desde cualquier ángulo
+      for (const r of flat ? [[0, 0]] : [[0, 0], [0, Math.PI / 2], [Math.PI / 2, 0]]) {
+        const m = new THREE.Mesh(plane, mat); m.rotation.set(r[0], r[1], 0); node.add(m);
+      }
+      nodes.push(node);
+      const scale = [], pos = [], rot = [];
+      for (const st of states) {
+        const [size, opacity] = st[key], v = Math.max(1e-4, size * Math.min(1, opacity * (key === "ring" || key === "wave" ? 5 : 1.5)));
+        scale.push(v, v, v);
+        if (flat) pos.push(0, y, 0); else pos.push(...st.p.toArray());
+        if (flat) rot.push(...flatQ.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 0, 1), key === "circle" ? st.spin : 0)).toArray());
+      }
+      tracks.push(new THREE.VectorKeyframeTrack(node.name + ".scale", times, scale), new THREE.VectorKeyframeTrack(node.name + ".position", times, pos));
+      if (flat) tracks.push(new THREE.QuaternionKeyframeTrack(node.name + ".quaternion", times, rot));
+    }
+  }
+  return { nodes, tracks };
+}
 function fxSet(o, size, opacity) { o.visible = opacity > 0.005; o.scale.setScalar(size); o.material.opacity = fxClamp(opacity); }
 function updateFX(t) {
   const on = !!($("fx").checked && fxData);
@@ -2286,21 +2364,11 @@ function updateFX(t) {
     pos.needsUpdate = pw.needsUpdate = true;
   }
   if (fxData.tipo === "magic") {
-    const { cast, focus, area, circle, ground, wave, halo, core, ring } = fxData, dur = fxDur;
-    const env = fxClamp(t / 0.25) * fxClamp((dur - t) / 0.35), charge = fxClamp(t / cast), after = t - cast;
-    const boom = after < 0 ? 0 : Math.exp(-after * 7), flick = 0.9 + 0.1 * Math.sin(t * 47);
-    const size = area ? 2 : 1.35;
-    fxSet(circle, size * (0.6 + 0.4 * fxClamp(t / 0.3)) * (1 + boom * 0.08), env * (0.75 + boom));
-    circle.position.y = 0.008; circle.rotation.z = t * 1.1;
-    fxSet(ground, size * 1.15, env * (0.2 + 0.25 * charge + boom * 0.5)); ground.position.y = 0.006;
-    const p = focus[Math.min(focus.length - 1, Math.round(t / fxData.step))];
-    const orb = after < 0 ? charge * charge : Math.exp(-after * 4);
-    halo.position.copy(p); core.position.copy(p); ring.position.copy(p);
-    fxSet(halo, (0.15 + 0.55 * orb + boom * 0.6) * flick, env * (orb * 0.8 + boom));
-    fxSet(core, (0.05 + 0.22 * orb + boom * 0.25) * flick, env * (orb + boom));
-    const w = fxClamp(after / 0.45), spread = 1 - Math.pow(1 - w, 3);
-    fxSet(ring, 0.2 + spread * 1.1, after < 0 ? 0 : 1 - w);
-    fxSet(wave, 0.3 + spread * size * 1.6, after < 0 ? 0 : 1 - w); wave.position.y = 0.012;
+    const st = fxMagicState(fxData, t, fxDur);
+    for (const k of ["circle", "ground", "wave", "halo", "core", "ring"]) fxSet(fxData[k], st[k][0], st[k][1]);
+    for (const k of ["halo", "core", "ring"]) fxData[k].position.copy(st.p);
+    fxData.circle.position.y = 0.008; fxData.ground.position.y = 0.006; fxData.wave.position.y = 0.012;
+    fxData.circle.rotation.z = st.spin;
   }
   fxPoints.material.uniforms.px.value = renderer.domElement.height * 0.14;
   const pos = fxGeo.attributes.position, col = fxGeo.attributes.color, sz = fxGeo.attributes.size;

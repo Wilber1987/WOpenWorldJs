@@ -93,6 +93,14 @@ export class Model3DInstance {
         /** @type {string | null} */
         this.currentClip = null;
         this.disposed = false;
+        /**
+         * Clips FX incrustados por la herramienta (opción "FX en GLB"): un set
+         * por animación de combate. Cada set = { name, action, meshes }:
+         * "fx_<clip>" es el FX exportado junto a esa animación; el clásico
+         * "fx" (GLB antiguos) sirve de fallback para ataques/magias.
+         * @type {{ name: string, action: any, meshes: any[] }[]}
+         */
+        this.fxSets = [];
     }
 
     /**
@@ -158,6 +166,45 @@ export class Model3DInstance {
         }
 
         this.currentClip = clipName;
+        this._syncFX(clipName);
+    }
+
+    /**
+     * Sincroniza los FX con el clip que acaba de sonar: si la herramienta
+     * exportó un FX para ESA animación (set "fx_<clip>"), suena a la vez; si
+     * no, cae al "fx" clásico (GLB antiguos) cuando el clip es un ataque o una
+     * magia (mismo criterio que la herramienta: "attack"/"magic", sin "gun").
+     * En cualquier otro estado se apagan todos los FX.
+     * @param {string} clipName nombre del clip resuelto que acaba de sonar
+     */
+    _syncFX(clipName) {
+        if (!this.fxSets.length) return;
+
+        const wantsFX = /attack|magic/i.test(clipName) && !/gun/i.test(clipName);
+        const chosen = this.fxSets.find(s => s.name === "fx_" + clipName)
+            ?? (wantsFX ? this.fxSets.find(s => s.name === "fx") ?? null : null);
+
+        this._stopFX();
+        if (!chosen) return;
+
+        for (const mesh of chosen.meshes) mesh.visible = true;
+
+        const fx = chosen.action;
+        fx.reset();
+        fx.enabled = true;
+        fx.setEffectiveTimeScale(1);
+        fx.setEffectiveWeight(1);
+        fx.setLoop(this.THREE.LoopOnce, 1);
+        fx.clampWhenFinished = true;
+        fx.play();
+    }
+
+    /** Apaga todos los clips FX y oculta sus mallas (también al terminar un clip). */
+    _stopFX() {
+        for (const set of this.fxSets) {
+            set.action.stop();
+            for (const mesh of set.meshes) mesh.visible = false;
+        }
     }
 
     /** ¿El modelo trae un clip real para este estado (sin contar el fallback a idle)? */
@@ -214,6 +261,7 @@ export class Model3DInstance {
         }
 
         this.currentClip = null;
+        this._stopFX();
     }
 
     /**
@@ -298,14 +346,16 @@ export class Model3DInstance {
      */
     _findClipName(name) {
         if (!name) return null;
-        if (this.actions.has(name)) return name;
+        if (this.actions.has(name) && !/^fx_/i.test(name)) return name;
 
         const lower = String(name).toLowerCase();
 
         for (const key of this.actions.keys()) {
+            if (/^fx_/i.test(key)) continue; // los clips FX no son animaciones de estado
             if (key.toLowerCase() === lower) return key;
         }
         for (const key of this.actions.keys()) {
+            if (/^fx_/i.test(key)) continue;
             if (key.toLowerCase().includes(lower)) return key;
         }
 
@@ -459,6 +509,24 @@ export class Model3DManager {
         // Si no, Box3 mide la malla sin skinning (0.0168 en vez de 1.68) y el
         // modelo termina escalado ~100 veces de más.
         model.updateMatrixWorld(true);
+        // 0) Apartar las mallas FX para que no cuenten en la altura ni en el centrado.
+        model.traverse((/** @type {any} */ object) => {
+            if (!object.isMesh) return;
+
+            let isFX = !!object.material?.userData?.additive;
+            for (let node = object; !isFX && node && node !== model; node = node.parent) {
+                isFX = /^fx(_|$)/i.test(node.name);
+            }
+            if (!isFX) return;
+
+            object.userData.isFX = true;
+            object.geometry.boundingBox = new THREE.Box3(); // caja vacía: no suma tamaño
+            object.frustumCulled = false;
+            object.raycast = () => { };                      // no estorba a clics ni rayos
+            if (object.material.userData.additive) {
+                object.material.blending = THREE.AdditiveBlending;
+            }
+        });
 
         // 1) Ajuste de escala según la altura pedida.
         const rawBox = new THREE.Box3().setFromObject(model);
@@ -484,9 +552,14 @@ export class Model3DManager {
 
         model.traverse((/** @type {any} */ object) => {
             if (!object.isMesh) return;
-            object.castShadow = config.castShadow !== false;
+            // Las mallas FX (fx_*_p*/fx_*_s*, exportadas por la herramienta con
+            // "FX en GLB") son aditivas y transparentes: no deben proyectar
+            // sombra ni ser recortadas por frustum (se mueven con su clip).
+           // const isFXMesh = /^fx_/.test(object.name);
+            const isFXMesh = !!object.userData.isFX;
+            object.castShadow = config.castShadow !== false && !isFXMesh;
             object.receiveShadow = false;
-            if (object.isSkinnedMesh) object.frustumCulled = false;
+            if (object.isSkinnedMesh || isFXMesh) object.frustumCulled = false;
 
             const materials = Array.isArray(object.material) ? object.material : [object.material];
 
@@ -550,6 +623,35 @@ export class Model3DManager {
                 depth: size.z || 1
             }
         );
+
+        // FX incrustados por la herramienta (opción "FX en GLB"): por cada
+        // animación de ataque/magia exporta un clip "fx_<animación>" con sus
+        // mallas "fx_<animación>_p*/_s*" (los GLB antiguos traen un "fx" único).
+        // Cada set se sincroniza con su animación en _syncFX.
+        for (const [name, fxAction] of actions) {
+            if (name !== "fx" && !name.startsWith("fx_")) continue;
+            // Los nombres de las mallas salen de los propios tracks del clip
+            // ("fx_<an>_p0.position" → "fx_<an>_p0").
+            const meshes = [];
+            for (const track of fxAction.getClip().tracks) {
+                const dot = track.name.lastIndexOf(".");
+                const mesh = model.getObjectByName(dot > 0 ? track.name.slice(0, dot) : track.name);
+                if (mesh && !meshes.includes(mesh)) meshes.push(mesh);
+            }
+            instance.fxSets.push({ name, action: fxAction, meshes });
+        }
+        if (instance.fxSets.length) {
+            // Sin su clip sonando, las mallas FX se quedarían visibles en el
+            // origen (quads de luz sobre el personaje); se ocultan hasta que
+            // suene su animación (_syncFX las vuelve a mostrar).
+            for (const set of instance.fxSets) {
+                for (const mesh of set.meshes) mesh.visible = false;
+            }
+            mixer.addEventListener("finished", (/** @type {any} */ e) => {
+                const set = instance.fxSets.find(s => s.action === e.action);
+                if (set) for (const mesh of set.meshes) mesh.visible = false;
+            });
+        }
 
         this.instances.add(instance);
 
